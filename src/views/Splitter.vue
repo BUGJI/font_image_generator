@@ -4,8 +4,10 @@ import JSZip from 'jszip'
 import { toCanvas } from 'html-to-image'
 import RgbaPicker from '@/components/RgbaPicker.vue'
 import { useSettings } from '@/composables/useSettings'
+import { useI18n } from '@/i18n'
 
 const { filenameFormat } = useSettings()
+const { t } = useI18n()
 
 const splitterTags = ref<string[]>([])
 const selectedIndices = new Set<number>()
@@ -291,10 +293,10 @@ function updatePreview() {
     })
   }
 
-  warningJumpIndex = truncated
+    warningJumpIndex = truncated
   if (truncated.length > 0) {
     warningVisible.value = true
-    warningText.value = `${truncated.length} 个文本超出画布范围（点击查看）`
+    warningText.value = t('status.warningTruncated', { count: truncated.length })
   } else {
     warningVisible.value = false
   }
@@ -337,7 +339,7 @@ async function loadFonts() {
     fontStatus.value = ''
   } catch (err) {
     console.error(err)
-    fontStatus.value = '读取系统字体失败'
+    fontStatus.value = t('status.fontListFailed')
   } finally {
     fontLoading.value = false
   }
@@ -346,11 +348,11 @@ async function loadFonts() {
 async function onFontSelect() {
   const f = fonts.value.find(x => x.path === selectedFontPath.value)
   if (!f) return
-  fontStatus.value = '加载中...'
+  fontStatus.value = t('status.fontLoading')
   try {
     const data = await window.electronAPI?.readSystemFont(f.path)
     if (!data) {
-      fontStatus.value = '字体读取失败'
+      fontStatus.value = t('status.fontReadFailed')
       return
     }
     const family = `systemFont_${Date.now()}`
@@ -363,11 +365,11 @@ async function onFontSelect() {
     isCustomFont.value = true
     bold.value = false
     italic.value = false
-    fontStatus.value = `已加载：${f.name}`
+    fontStatus.value = t('status.fontLoaded', { name: f.name })
     updatePreview()
   } catch (err) {
     console.error(err)
-    fontStatus.value = '字体加载失败'
+    fontStatus.value = t('status.fontLoadFailed')
   }
 }
 
@@ -442,7 +444,7 @@ function deleteSelectedTags() {
 
 async function clearAllTags() {
   if (splitterTags.value.length === 0) return
-  if (!confirm('确定要清空所有文本吗？')) return
+  if (!confirm(t('status.confirmClear'))) return
   splitterTags.value = []
   selectedIndices.clear()
   lastSelectedIndex = -1
@@ -611,11 +613,11 @@ async function renderAllImages(): Promise<{ name: string; blob: Blob }[]> {
 
 async function saveToFolder() {
   if (splitterTags.value.length === 0) {
-    status.value = '请先添加文本'
+    status.value = t('status.addTextFirst')
     statusColor.value = '#ef4444'
     return
   }
-  status.value = '生成中...'
+  status.value = t('status.generating')
   statusColor.value = '#42b983'
   try {
     const images = await renderAllImages()
@@ -625,28 +627,28 @@ async function saveToFolder() {
     })))
     const result = await window.electronAPI?.saveImages(files)
     if (!result) {
-      status.value = '无法保存'
+      status.value = t('status.cannotSave')
       statusColor.value = '#ef4444'
     } else if (result.canceled) {
       status.value = ''
     } else {
-      status.value = `已保存 ${result.count} 个文件到 ${result.path}`
+      status.value = t('status.saved', { count: result.count ?? 0, path: result.path ?? '' })
       statusColor.value = '#42b983'
     }
   } catch (err) {
     console.error(err)
-    status.value = '保存失败'
+    status.value = t('status.saveFailed')
     statusColor.value = '#ef4444'
   }
 }
 
 async function saveToZip() {
   if (splitterTags.value.length === 0) {
-    status.value = '请先添加文本'
+    status.value = t('status.addTextFirst')
     statusColor.value = '#ef4444'
     return
   }
-  status.value = '生成中...'
+  status.value = t('status.generating')
   statusColor.value = '#42b983'
   try {
     const images = await renderAllImages()
@@ -662,7 +664,7 @@ async function saveToZip() {
     status.value = ''
   } catch (err) {
     console.error(err)
-    status.value = '生成失败'
+    status.value = t('status.generateFailed')
     statusColor.value = '#ef4444'
   }
 }
@@ -691,34 +693,34 @@ function autoFitWidth() {
 }
 
 interface CssPreset {
-  label: string
+  labelKey: string
   css: string
 }
 
 const CSS_PRESETS: Record<string, CssPreset> = {
   'font-stroke': {
-    label: '字体描边',
+    labelKey: 'preset.stroke',
     css: '-webkit-text-stroke: 30px #fff; /* 内层描边，请修改字体为透明 */'
   },
   anaglyph: {
-    label: '像差',
+    labelKey: 'preset.anaglyph',
     css: 'filter: drop-shadow(3px 0 #ff0000) drop-shadow(-3px 0 #00ffff);'
   },
   '3d': {
-    label: '3D旋转',
+    labelKey: 'preset.3d',
     css: 'transform: perspective(300px) rotateX(50deg) rotateY(15deg) skewX(-15deg);'
   },
   blur: {
-    label: '模糊',
+    labelKey: 'preset.blur',
     css: 'filter: blur(4px);'
   },
   glow: {
-    label: '外发光',
+    labelKey: 'preset.glow',
     css: 'text-shadow: 0 0 20px #0af;'
   }
 }
 
-const presetList = Object.entries(CSS_PRESETS).map(([key, preset]) => ({ key, label: preset.label }))
+const presetList = Object.entries(CSS_PRESETS).map(([key, preset]) => ({ key, labelKey: preset.labelKey }))
 
 function applyCssPreset(key: string) {
   const preset = CSS_PRESETS[key]
@@ -773,21 +775,21 @@ onUnmounted(() => {
   <section class="splitter">
     <!-- 输入 -->
     <div class="panel">
-      <h3>输入文本</h3>
+      <h3>{{ t('splitter.inputText') }}</h3>
       <textarea
         v-model="text"
         rows="6"
-        placeholder="输入文字，例：Hello World"
+        :placeholder="t('splitter.inputPlaceholder')"
         @keydown="handleTextKeydown"
       ></textarea>
       <div class="btn-row">
-        <button class="btn primary" @click="addSplitTag" title="Ctrl+Enter">添加</button>
-        <button class="btn danger" @click="clearAllTags">清空</button>
+        <button class="btn primary" @click="addSplitTag" title="Ctrl+Enter">{{ t('splitter.add') }}</button>
+        <button class="btn danger" @click="clearAllTags">{{ t('splitter.clear') }}</button>
       </div>
       <div class="btn-row">
-        <button class="btn" @click="splitBy('char')" title="Alt+1">按字符拆分</button>
-        <button class="btn" @click="splitBy('word')" title="Alt+2">按单词拆分</button>
-        <button class="btn" @click="splitBy('line')" title="Alt+3">按行拆分</button>
+        <button class="btn" @click="splitBy('char')" title="Alt+1">{{ t('splitter.splitChar') }}</button>
+        <button class="btn" @click="splitBy('word')" title="Alt+2">{{ t('splitter.splitWord') }}</button>
+        <button class="btn" @click="splitBy('line')" title="Alt+3">{{ t('splitter.splitLine') }}</button>
       </div>
 
         <div
@@ -795,7 +797,7 @@ onUnmounted(() => {
           class="tags-area"
           @click="onContainerClick"
         >
-          <span v-if="splitterTags.length === 0" class="placeholder">暂无文本，请添加。</span>
+          <span v-if="splitterTags.length === 0" class="placeholder">{{ t('splitter.noText') }}</span>
           <template v-for="item in tagItems" :key="item.index">
             <div
               v-if="editingIndex !== item.index"
@@ -825,64 +827,64 @@ onUnmounted(() => {
         </div>
         <p class="hint">
           <template v-if="splitterTags.length > 0">
-            {{ splitterTags.length }} 个文本 · 点击选中（Ctrl 多选 / Shift 连选）· 单击已选中项编辑 · Delete 删除 · 拖拽排序
+            {{ t('splitter.hint.tags', { count: splitterTags.length }) }}
           </template>
-          <template v-else>提示：Ctrl+Enter 添加，Alt+1/2/3 快捷拆分</template>
+          <template v-else>{{ t('splitter.hint.empty') }}</template>
         </p>
       </div>
 
       <!-- 字体与选项 -->
       <div class="panel">
         <div class="font-header">
-          <h3>系统字体</h3>
+          <h3>{{ t('splitter.systemFonts') }}</h3>
           <span class="font-count">{{ fonts.length }}</span>
         </div>
         <div class="font-row">
           <input
             v-model="fontFilter"
             class="control font-search"
-            placeholder="搜索字体…"
+            :placeholder="t('splitter.searchFonts')"
           >
           <select
             v-model="selectedFontPath"
             class="control font-select"
             @change="onFontSelect"
           >
-            <option value="">系统默认 (sans-serif)</option>
+            <option value="">{{ t('splitter.defaultFont') }}</option>
             <option v-for="f in filteredFonts" :key="f.path" :value="f.path">{{ f.name }}</option>
           </select>
         </div>
-        <p class="hint">{{ fontLoading ? '加载中…' : fontStatus }}</p>
+        <p class="hint">{{ fontLoading ? t('splitter.loading') : fontStatus }}</p>
 
-        <h3>选项</h3>
+        <h3>{{ t('splitter.options') }}</h3>
         <div class="option-group">
-          <h4 class="group-title">基础</h4>
+          <h4 class="group-title">{{ t('splitter.basic') }}</h4>
           <div class="form-grid">
             <label>
-              <span>宽度</span>
+              <span>{{ t('splitter.width') }}</span>
               <div class="inline">
                 <input v-model.number="options.width" class="control" type="number" @input="updatePreview" @wheel="onWheelStep($event, d => options.width += d, 8)">
-                <button class="btn small" @click="autoFitWidth">自适应</button>
+                <button class="btn small" @click="autoFitWidth">{{ t('splitter.autoFit') }}</button>
               </div>
             </label>
             <label>
-              <span>高度</span>
+              <span>{{ t('splitter.height') }}</span>
               <input v-model.number="options.height" class="control" type="number" @input="updatePreview" @wheel="onWheelStep($event, d => options.height += d, 8)">
             </label>
             <label>
-              <span>文字颜色</span>
+              <span>{{ t('splitter.textColor') }}</span>
               <RgbaPicker v-model="options.textColor" @update:model-value="updatePreview" />
             </label>
             <label>
-              <span>背景颜色</span>
+              <span>{{ t('splitter.bgColor') }}</span>
               <RgbaPicker v-model="options.bgColor" @update:model-value="updatePreview" />
             </label>
             <label>
-              <span>字号缩放 <b>{{ options.scale }}</b></span>
+              <span>{{ t('splitter.fontScale') }} <b>{{ options.scale }}</b></span>
               <input v-model.number="options.scale" class="control" type="range" min="0" max="2" step="0.05" @input="updatePreview" @wheel="onWheelStep($event, d => options.scale += d, 0.05)">
             </label>
             <label>
-              <span>输出格式</span>
+              <span>{{ t('splitter.outputFormat') }}</span>
               <select v-model="options.format" class="control">
                 <option value="image/png">PNG</option>
                 <option value="image/jpeg">JPG</option>
@@ -892,47 +894,47 @@ onUnmounted(() => {
           </div>
         </div>
         <div class="option-group">
-          <h4 class="group-title">高级</h4>
+          <h4 class="group-title">{{ t('splitter.advanced') }}</h4>
           <div class="form-grid">
             <div class="field">
-              <span>字体样式</span>
+              <span>{{ t('splitter.fontStyle') }}</span>
               <span class="inline">
                 <button class="btn font-btn" :class="{ active: bold }" :disabled="isCustomFont" @click="toggleFontStyle('bold')"><b>B</b></button>
                 <button class="btn font-btn" :class="{ active: italic }" :disabled="isCustomFont" @click="toggleFontStyle('italic')"><i>I</i></button>
                 <button class="btn font-btn" :class="{ active: underline }" @click="toggleFontStyle('underline')"><u>U</u></button>
                 <button class="btn font-btn" :class="{ active: strikethrough }" @click="toggleFontStyle('strikethrough')"><s>S</s></button>
-                <span class="hint" v-if="isCustomFont">（加粗/倾斜不支持系统字体）</span>
+                <span class="hint" v-if="isCustomFont">{{ t('splitter.customFontHint') }}</span>
               </span>
             </div>
             <div class="field css-field">
-              <span>自定义CSS样式</span>
-              <textarea v-model="customFontStyle" class="control css-input" rows="3" placeholder="CSS font 相关样式，如：small-caps" @input="updatePreview"></textarea>
+              <span>{{ t('splitter.customCss') }}</span>
+              <textarea v-model="customFontStyle" class="control css-input" rows="3" :placeholder="t('splitter.customCssPlaceholder')" @input="updatePreview"></textarea>
               <div class="css-preset-row">
-                <span class="css-preset-label">预设：</span>
+                <span class="css-preset-label">{{ t('splitter.cssPreset') }}</span>
                 <button
                   v-for="preset in presetList"
                   :key="preset.key"
                   class="btn small"
                   @click="applyCssPreset(preset.key)"
                 >
-                  {{ preset.label }}
+                  {{ t(preset.labelKey) }}
                 </button>
               </div>
             </div>
             <label>
-              <span>字间距 <b>{{ options.letterSpacing }}</b></span>
+              <span>{{ t('splitter.letterSpacing') }} <b>{{ options.letterSpacing }}</b></span>
               <input v-model.number="options.letterSpacing" class="control" type="range" min="-100" max="100" step="1" @input="updatePreview" @wheel="onWheelStep($event, d => options.letterSpacing += d, 1)">
             </label>
             <label>
-              <span>行高 <b>{{ options.lineHeight }}</b></span>
+              <span>{{ t('splitter.lineHeight') }} <b>{{ options.lineHeight }}</b></span>
               <input v-model.number="options.lineHeight" class="control" type="range" min="0.2" max="2.2" step="0.1" @input="updatePreview" @wheel="onWheelStep($event, d => options.lineHeight += d, 0.05)">
             </label>
             <label>
-              <span>X 偏移 <b>{{ options.x }}</b></span>
+              <span>{{ t('splitter.xOffset') }} <b>{{ options.x }}</b></span>
               <input v-model.number="options.x" class="control" type="range" min="-500" max="500" @input="updatePreview" @wheel="onWheelStep($event, d => options.x += d, 5)">
             </label>
             <label>
-              <span>Y 偏移 <b>{{ options.y }}</b></span>
+              <span>{{ t('splitter.yOffset') }} <b>{{ options.y }}</b></span>
               <input v-model.number="options.y" class="control" type="range" min="-500" max="500" @input="updatePreview" @wheel="onWheelStep($event, d => options.y += d, 5)">
             </label>
           </div>
@@ -943,14 +945,14 @@ onUnmounted(() => {
 
       <!-- 预览 -->
       <div class="panel preview-panel">
-        <h3>预览 <span class="filename">{{ previewFilename }}</span></h3>
+        <h3>{{ t('splitter.preview') }} <span class="filename">{{ previewFilename }}</span></h3>
         <div ref="previewBox" class="preview-box">
           <div class="preview-root" :style="[previewRootStyle, { transform: `scale(${previewScale})` }]">
             <div class="preview-text" :style="previewTextStyle">{{ previewText }}</div>
           </div>
         </div>
         <p v-if="warningVisible" class="warning" @click="onWarningClick">{{ warningText }}</p>
-        <p class="hint">每 1 秒自动轮播预览各文本</p>
+        <p class="hint">{{ t('splitter.previewCycle') }}</p>
       </div>
 
     <!-- 隐藏导出节点 -->
@@ -963,14 +965,14 @@ onUnmounted(() => {
     <!-- 右下角悬浮保存 -->
     <div v-if="showSaveMenu" class="fab-backdrop" @click="showSaveMenu = false"></div>
     <div class="fab-group">
-      <button class="fab fab-main" @click="saveToFolder">保存到文件夹</button>
-      <button class="fab fab-caret" title="更多保存方式" @click="showSaveMenu = !showSaveMenu">
+      <button class="fab fab-main" @click="saveToFolder">{{ t('splitter.saveToFolder') }}</button>
+      <button class="fab fab-caret" :title="t('splitter.moreSaveOptions')" @click="showSaveMenu = !showSaveMenu">
         <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M1 3l4 4 4-4"></path>
         </svg>
       </button>
       <div v-if="showSaveMenu" class="fab-menu">
-        <button class="fab-menu-item" @click="onSaveMenuZip">保存为 ZIP 格式</button>
+        <button class="fab-menu-item" @click="onSaveMenuZip">{{ t('splitter.saveAsZip') }}</button>
       </div>
     </div>
   </section>

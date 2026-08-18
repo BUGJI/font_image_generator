@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useSettings } from '@/composables/useSettings'
+import { useI18n, SUPPORTED_LOCALES, type Locale } from '@/i18n'
 
 const emit = defineEmits<{ close: [] }>()
 
 const { themeMode, filenameFormat, windowMemory } = useSettings()
+const { t, locale } = useI18n()
 const activeTab = ref<'general' | 'dev' | 'about'>('general')
 const appInfo = ref<AppInfo | null>(null)
 
+const locales: Locale[] = SUPPORTED_LOCALES
+
 const tabs = [
-  { key: 'general' as const, label: '常规' },
-  { key: 'dev' as const, label: '开发者模式' },
-  { key: 'about' as const, label: '关于' }
+  { key: 'general' as const, labelKey: 'settings.general' },
+  { key: 'dev' as const, labelKey: 'settings.dev' },
+  { key: 'about' as const, labelKey: 'settings.about' }
 ]
 
 function applyFilenamePreset(fmt: string) {
@@ -31,8 +35,8 @@ function openDevTools() {
   <div class="settings-overlay" @click.self="emit('close')">
     <div class="settings-dialog">
       <header class="settings-header">
-        <h2>设置</h2>
-        <button class="icon-btn" title="关闭" @click="emit('close')">
+        <h2>{{ t('settings.title') }}</h2>
+        <button class="icon-btn" :title="t('settings.close')" @click="emit('close')">
           <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1">
             <line x1="0" y1="0" x2="10" y2="10"></line>
             <line x1="10" y1="0" x2="0" y2="10"></line>
@@ -48,54 +52,60 @@ function openDevTools() {
             :class="{ active: activeTab === tab.key }"
             @click="activeTab = tab.key"
           >
-            {{ tab.label }}
+            {{ t(tab.labelKey) }}
           </button>
         </nav>
         <div class="settings-content">
           <div v-if="activeTab === 'general'">
-            <h3>常规</h3>
+            <h3>{{ t('settings.general') }}</h3>
             <div class="setting-row">
-              <span class="setting-label">默认主题</span>
+              <span class="setting-label">{{ t('settings.language') }}</span>
+              <select v-model="locale" class="control">
+                <option v-for="l in locales" :key="l" :value="l">{{ t(`lang.${l}`) }}</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">{{ t('settings.theme') }}</span>
               <div class="radio-group">
-                <label class="radio"><input type="radio" value="dark" v-model="themeMode"><span>默认暗色</span></label>
-                <label class="radio"><input type="radio" value="light" v-model="themeMode"><span>默认亮色</span></label>
-                <label class="radio"><input type="radio" value="last" v-model="themeMode"><span>上次设置</span></label>
+                <label class="radio"><input type="radio" value="dark" v-model="themeMode"><span>{{ t('settings.theme.dark') }}</span></label>
+                <label class="radio"><input type="radio" value="light" v-model="themeMode"><span>{{ t('settings.theme.light') }}</span></label>
+                <label class="radio"><input type="radio" value="last" v-model="themeMode"><span>{{ t('settings.theme.last') }}</span></label>
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">文件名偏好</span>
-              <input v-model="filenameFormat" class="control" placeholder="{timestamp}.{text}.{ext}">
-              <p class="hint">可用占位符：<code>{timestamp}</code> 时间戳 · <code>{text}</code> 文字 · <code>{number}</code> 文字编号（8 位）· <code>{ext}</code> 扩展名</p>
+              <span class="setting-label">{{ t('settings.filename') }}</span>
+              <input v-model="filenameFormat" class="control" :placeholder="t('settings.filename.placeholder')">
+              <p class="hint">{{ t('settings.filename.hint', { ts: '{timestamp}', txt: '{text}', num: '{number}', ext: '{ext}' }) }}</p>
               <div class="preset-buttons">
-                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}.{ext}')">预设 1：时间戳.文字.扩展名</button>
-                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}{number}.{ext}')">预设 2：时间戳.文字编号(8位).扩展名</button>
+                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}.{ext}')">{{ t('settings.filename.preset1') }}</button>
+                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}{number}.{ext}')">{{ t('settings.filename.preset2') }}</button>
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">窗口大小记忆</span>
+              <span class="setting-label">{{ t('settings.windowMemory') }}</span>
               <label class="checkbox">
                 <input v-model="windowMemory" type="checkbox">
-                <span>启用后记忆窗口大小、最大化与全屏状态</span>
+                <span>{{ t('settings.windowMemory.desc') }}</span>
               </label>
             </div>
           </div>
           <div v-else-if="activeTab === 'dev'">
-            <h3>开发者模式</h3>
+            <h3>{{ t('settings.dev') }}</h3>
             <div class="setting-row">
-              <span class="setting-label">浏览器调试工具</span>
-              <button class="btn" @click="openDevTools">启动浏览器调试工具</button>
+              <span class="setting-label">{{ t('settings.devtools') }}</span>
+              <button class="btn" @click="openDevTools">{{ t('settings.devtools.open') }}</button>
             </div>
           </div>
           <div v-else>
-            <h3>关于</h3>
+            <h3>{{ t('settings.about') }}</h3>
             <div class="about-info">
-              <p class="app-name">字体生成工具</p>
+              <p class="app-name">{{ t('app.title') }}</p>
               <ul class="about-list">
-                <li><span>应用版本</span><b>{{ appInfo?.version ?? '-' }}</b></li>
+                <li><span>{{ t('settings.about.appVersion') }}</span><b>{{ appInfo?.version ?? '-' }}</b></li>
                 <li><span>Electron</span><b>{{ appInfo?.electron ?? '-' }}</b></li>
                 <li><span>Chromium</span><b>{{ appInfo?.chrome ?? '-' }}</b></li>
                 <li><span>Node.js</span><b>{{ appInfo?.node ?? '-' }}</b></li>
-                <li><span>平台</span><b>{{ appInfo?.platform ?? '-' }}</b></li>
+                <li><span>{{ t('settings.about.platform') }}</span><b>{{ appInfo?.platform ?? '-' }}</b></li>
               </ul>
             </div>
           </div>

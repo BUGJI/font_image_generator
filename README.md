@@ -1,6 +1,8 @@
 # 字体生成工具 (Font Image Generator)
 
-基于 **Electron + Vue 3 + Vite + TypeScript** 的桌面应用：将文本批量渲染为字体图片，支持按字符 / 单词 / 行拆分、加载系统字体、自定义 CSS 样式与多种导出格式。
+**Languages:** [简体中文](README.md) · [English](README.en.md) · [한국어](README.ko.md)
+
+基于 **Electron + Vue 3 + Vite + TypeScript** 的桌面应用：将文本批量渲染为字体图片，支持按字符 / 单词 / 行拆分、加载系统字体、自定义 CSS 样式与多种导出格式。界面支持 **简体中文 / English / 한국어** 三种语言。
 
 ## 功能特性
 
@@ -16,6 +18,9 @@
 - **自定义文件名**：支持 `{timestamp}` `{text}` `{number}` `{ext}` 占位符模板
 - **便捷交互**：点击选中（Ctrl 多选 / Shift 连选）、双击编辑、Delete 删除、拖拽排序、F2 重命名
 - **桌面体验**：自定义无边框窗口、明暗主题切换、窗口大小记忆、设置面板
+- **多语言界面**：简体中文 / English / 한국어 一键切换（设置 → 常规 → 语言）
+
+<img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
 
 ## 技术栈
 

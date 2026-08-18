@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from '@/i18n'
+
+const { t } = useI18n()
 
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -29,11 +32,11 @@ function onAlphaInput(e: Event) {
 <template>
   <div class="rgba-picker">
     <div class="field">
-      <span class="field-label">颜色</span>
+      <span class="field-label">{{ t('colorPicker.color') }}</span>
       <input type="color" :value="hex" @input="onColorInput">
     </div>
     <div class="field">
-      <span class="field-label">透明度</span>
+      <span class="field-label">{{ t('colorPicker.alpha') }}</span>
       <input class="alpha" type="range" min="0" max="100" :value="alpha" @input="onAlphaInput">
     </div>
     <span class="value">{{ modelValue }}</span>
