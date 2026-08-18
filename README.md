@@ -17,6 +17,9 @@
 - **便捷交互**：点击选中（Ctrl 多选 / Shift 连选）、双击编辑、Delete 删除、拖拽排序、F2 重命名
 - **桌面体验**：自定义无边框窗口、明暗主题切换、窗口大小记忆、设置面板
 
+<img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
+
+
 ## 技术栈
 
 | 层 | 技术 |
