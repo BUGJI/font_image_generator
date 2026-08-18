@@ -1,0 +1,35 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+dist-electron/
+release/
+
+# 第三方参考工具（不属于本项目）
+adofai-tools-main/
+
+# 日志
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 编辑器 / IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# TypeScript 增量编译缓存
+*.tsbuildinfo
+
+# 环境变量与本地配置（含敏感信息，绝不提交）
+.env
+.env.*
+!.env.example
+*.local
