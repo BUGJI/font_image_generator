@@ -22,9 +22,6 @@
 
 <img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
 
-<img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
-
-
 ## 技术栈
 
 | 层 | 技术 |
