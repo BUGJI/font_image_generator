@@ -6,7 +6,7 @@ import RgbaPicker from '@/components/RgbaPicker.vue'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
 
-const { filenameFormat } = useSettings()
+const { filenameFormat, rememberSaveLocation, lastSaveDir } = useSettings()
 const { t } = useI18n()
 
 const splitterTags = ref<string[]>([])
@@ -34,6 +34,7 @@ const previewFilename = ref('-')
 const warningVisible = ref(false)
 const warningText = ref('')
 const showSaveMenu = ref(false)
+const saving = ref(false)
 let warningJumpIndex: number[] = []
 let previewTimer: ReturnType<typeof setInterval> | null = null
 
@@ -350,6 +351,21 @@ async function onFontSelect() {
   if (!f) return
   fontStatus.value = t('status.fontLoading')
   try {
+    const ext = f.path.slice(f.path.lastIndexOf('.')).toLowerCase()
+    if (ext === '.ttc' || ext === '.otc') {
+      const family = f.familyName || f.name
+      if (document.fonts.check(`32px "${family}"`)) {
+        loadedFontName.value = family
+        isCustomFont.value = true
+        bold.value = false
+        italic.value = false
+        fontStatus.value = t('status.fontLoaded', { name: f.name })
+        updatePreview()
+        return
+      }
+      fontStatus.value = t('status.fontLoadFailed')
+      return
+    }
     const data = await window.electronAPI?.readSystemFont(f.path)
     if (!data) {
       fontStatus.value = t('status.fontReadFailed')
@@ -585,17 +601,33 @@ function onDocumentKeydown(e: KeyboardEvent) {
   }
 }
 
-async function renderAllImages(): Promise<{ name: string; blob: Blob }[]> {
+function saveIndices(): number[] {
+  if (selectedIndices.size === 0) {
+    return splitterTags.value.map((_, i) => i)
+  }
+  const indices = Array.from(selectedIndices)
+    .filter(i => i < splitterTags.value.length)
+    .sort((a, b) => a - b)
+  return indices.length > 0 ? indices : splitterTags.value.map((_, i) => i)
+}
+
+async function renderAllImages(
+  indices: number[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ name: string; blob: Blob }[]> {
   const root = exportRoot.value
   if (!root) throw new Error('export root not ready')
 
   const ts = formatTimestamp()
   const images: { name: string; blob: Blob }[] = []
+  const total = indices.length
 
-  for (let i = 0; i < splitterTags.value.length; i++) {
-    const tag = splitterTags.value[i]
+  for (let i = 0; i < total; i++) {
+    const index = indices[i]
+    const tag = splitterTags.value[index]
     exportText.value = tag
     await nextTick()
+    onProgress?.(i + 1, total)
 
     const canvas = await toCanvas(root, {
       width: options.width,
@@ -606,52 +638,70 @@ async function renderAllImages(): Promise<{ name: string; blob: Blob }[]> {
     const blob = await new Promise<Blob>(resolve =>
       canvas.toBlob(b => resolve(b!), options.format)
     )
-    images.push({ name: buildFilename(tag, i, ts), blob })
+    images.push({ name: buildFilename(tag, index, ts), blob })
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
   }
   return images
 }
 
 async function saveToFolder() {
+  if (saving.value) return
   if (splitterTags.value.length === 0) {
     status.value = t('status.addTextFirst')
     statusColor.value = '#ef4444'
     return
   }
-  status.value = t('status.generating')
-  statusColor.value = '#42b983'
+  saving.value = true
   try {
-    const images = await renderAllImages()
+    const defaultPath = rememberSaveLocation.value ? lastSaveDir.value || undefined : undefined
+    const folder = await window.electronAPI?.chooseFolder(defaultPath)
+    if (!folder || folder.canceled) return
+    const dir = folder.path!
+    status.value = t('status.generating')
+    statusColor.value = '#42b983'
+    const indices = saveIndices()
+    const images = await renderAllImages(indices, (done, total) => {
+      status.value = t('status.generatingProgress', { done, total })
+    })
     const files = await Promise.all(images.map(async img => ({
       name: img.name,
       data: new Uint8Array(await img.blob.arrayBuffer())
     })))
-    const result = await window.electronAPI?.saveImages(files)
+    const result = await window.electronAPI?.saveFiles(dir, files)
     if (!result) {
       status.value = t('status.cannotSave')
       statusColor.value = '#ef4444'
     } else if (result.canceled) {
       status.value = ''
     } else {
-      status.value = t('status.saved', { count: result.count ?? 0, path: result.path ?? '' })
+      if (rememberSaveLocation.value) lastSaveDir.value = dir
+      status.value = t('status.saved', { count: result.count ?? 0, path: dir })
       statusColor.value = '#42b983'
     }
   } catch (err) {
     console.error(err)
     status.value = t('status.saveFailed')
     statusColor.value = '#ef4444'
+  } finally {
+    saving.value = false
   }
 }
 
 async function saveToZip() {
+  if (saving.value) return
   if (splitterTags.value.length === 0) {
     status.value = t('status.addTextFirst')
     statusColor.value = '#ef4444'
     return
   }
+  saving.value = true
   status.value = t('status.generating')
   statusColor.value = '#42b983'
   try {
-    const images = await renderAllImages()
+    const indices = saveIndices()
+    const images = await renderAllImages(indices, (done, total) => {
+      status.value = t('status.generatingProgress', { done, total })
+    })
     const zip = new JSZip()
     for (const img of images) zip.file(img.name, img.blob)
 
@@ -666,6 +716,8 @@ async function saveToZip() {
     console.error(err)
     status.value = t('status.generateFailed')
     statusColor.value = '#ef4444'
+  } finally {
+    saving.value = false
   }
 }
 
@@ -965,14 +1017,14 @@ onUnmounted(() => {
     <!-- 右下角悬浮保存 -->
     <div v-if="showSaveMenu" class="fab-backdrop" @click="showSaveMenu = false"></div>
     <div class="fab-group">
-      <button class="fab fab-main" @click="saveToFolder">{{ t('splitter.saveToFolder') }}</button>
+      <button class="fab fab-main" :disabled="saving" @click="saveToFolder">{{ t('splitter.saveToFolder') }}</button>
       <button class="fab fab-caret" :title="t('splitter.moreSaveOptions')" @click="showSaveMenu = !showSaveMenu">
         <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M1 3l4 4 4-4"></path>
         </svg>
       </button>
       <div v-if="showSaveMenu" class="fab-menu">
-        <button class="fab-menu-item" @click="onSaveMenuZip">{{ t('splitter.saveAsZip') }}</button>
+        <button class="fab-menu-item" :disabled="saving" @click="onSaveMenuZip">{{ t('splitter.saveAsZip') }}</button>
       </div>
     </div>
   </section>
@@ -1405,6 +1457,13 @@ input[type='range'] {
 
 .fab:hover {
   filter: brightness(1.1);
+}
+
+.fab:disabled,
+.fab-menu-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
 }
 
 .fab-main {

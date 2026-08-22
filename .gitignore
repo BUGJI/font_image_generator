@@ -6,6 +6,9 @@ dist/
 dist-electron/
 release/
 
+# 误执行 vue-tsc 产生的空文件
+vue-tsc
+
 # 第三方参考工具（不属于本项目）
 adofai-tools-main/
 
@@ -27,9 +30,6 @@ Thumbs.db
 
 # TypeScript 增量编译缓存
 *.tsbuildinfo
-
-# 误生成的 0 字节空文件
-vue-tsc
 
 # 环境变量与本地配置（含敏感信息，绝不提交）
 .env

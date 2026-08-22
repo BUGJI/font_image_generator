@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -121,14 +121,19 @@ ipcMain.handle('fonts:read', (_event, path: string) => {
   return readSystemFont(path)
 })
 
-ipcMain.handle('files:save-images', async (_event, files: { name: string; data: Uint8Array }[]) => {
+ipcMain.handle('dialog:choose-folder', async (_event, defaultPath?: string) => {
   if (!mainWindow) return { canceled: true }
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const options: OpenDialogOptions = {
     title: '选择保存文件夹',
     properties: ['openDirectory', 'createDirectory']
-  })
+  }
+  if (defaultPath) options.defaultPath = defaultPath
+  const result = await dialog.showOpenDialog(mainWindow, options)
   if (result.canceled || result.filePaths.length === 0) return { canceled: true }
-  const dir = result.filePaths[0]
+  return { canceled: false, path: result.filePaths[0] }
+})
+
+ipcMain.handle('files:save-images', async (_event, dir: string, files: { name: string; data: Uint8Array }[]) => {
   for (const file of files) {
     await writeFile(join(dir, file.name), file.data)
   }

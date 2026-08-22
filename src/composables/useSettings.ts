@@ -5,6 +5,8 @@ export type ThemeMode = 'dark' | 'light' | 'last'
 const THEME_MODE_KEY = 'themeMode'
 const FILENAME_FORMAT_KEY = 'filenameFormat'
 const WINDOW_MEMORY_KEY = 'windowMemory'
+const REMEMBER_SAVE_LOCATION_KEY = 'rememberSaveLocation'
+const LAST_SAVE_DIR_KEY = 'lastSaveDir'
 export const DEFAULT_FILENAME_FORMAT = '{timestamp}.{text}.{ext}'
 
 function loadThemeMode(): ThemeMode {
@@ -21,9 +23,19 @@ function loadWindowMemory(): boolean {
   return localStorage.getItem(WINDOW_MEMORY_KEY) === '1'
 }
 
+function loadRememberSaveLocation(): boolean {
+  return localStorage.getItem(REMEMBER_SAVE_LOCATION_KEY) === '1'
+}
+
+function loadLastSaveDir(): string {
+  return localStorage.getItem(LAST_SAVE_DIR_KEY) || ''
+}
+
 const themeMode = ref<ThemeMode>(loadThemeMode())
 const filenameFormat = ref(loadFilenameFormat())
 const windowMemory = ref(loadWindowMemory())
+const rememberSaveLocation = ref(loadRememberSaveLocation())
+const lastSaveDir = ref(loadLastSaveDir())
 
 watch(themeMode, v => {
   localStorage.setItem(THEME_MODE_KEY, v)
@@ -37,6 +49,14 @@ watch(windowMemory, v => {
   localStorage.setItem(WINDOW_MEMORY_KEY, v ? '1' : '0')
 })
 
+watch(rememberSaveLocation, v => {
+  localStorage.setItem(REMEMBER_SAVE_LOCATION_KEY, v ? '1' : '0')
+})
+
+watch(lastSaveDir, v => {
+  localStorage.setItem(LAST_SAVE_DIR_KEY, v)
+})
+
 export function useSettings() {
-  return { themeMode, filenameFormat, windowMemory }
+  return { themeMode, filenameFormat, windowMemory, rememberSaveLocation, lastSaveDir }
 }

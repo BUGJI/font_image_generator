@@ -5,7 +5,7 @@ import { useI18n, SUPPORTED_LOCALES, type Locale } from '@/i18n'
 
 const emit = defineEmits<{ close: [] }>()
 
-const { themeMode, filenameFormat, windowMemory } = useSettings()
+const { themeMode, filenameFormat, windowMemory, rememberSaveLocation } = useSettings()
 const { t, locale } = useI18n()
 const activeTab = ref<'general' | 'dev' | 'about'>('general')
 const appInfo = ref<AppInfo | null>(null)
@@ -86,6 +86,13 @@ function openDevTools() {
               <label class="checkbox">
                 <input v-model="windowMemory" type="checkbox">
                 <span>{{ t('settings.windowMemory.desc') }}</span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">{{ t('settings.saveLocation') }}</span>
+              <label class="checkbox">
+                <input v-model="rememberSaveLocation" type="checkbox">
+                <span>{{ t('settings.saveLocation.desc') }}</span>
               </label>
             </div>
           </div>

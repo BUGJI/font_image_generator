@@ -9,6 +9,7 @@ declare module '*.vue' {
 interface SystemFontInfo {
   path: string
   name: string
+  familyName: string
 }
 
 interface AppInfo {
@@ -19,7 +20,12 @@ interface AppInfo {
   platform: string
 }
 
-interface SaveImagesResult {
+interface ChooseFolderResult {
+  canceled: boolean
+  path?: string
+}
+
+interface SaveFilesResult {
   canceled: boolean
   path?: string
   count?: number
@@ -29,7 +35,8 @@ interface Window {
   electronAPI?: {
     listSystemFonts: () => Promise<SystemFontInfo[]>
     readSystemFont: (path: string) => Promise<Uint8Array | null>
-    saveImages: (files: { name: string; data: Uint8Array }[]) => Promise<SaveImagesResult>
+    chooseFolder: (defaultPath?: string) => Promise<ChooseFolderResult>
+    saveFiles: (dir: string, files: { name: string; data: Uint8Array }[]) => Promise<SaveFilesResult>
     getAppInfo: () => Promise<AppInfo>
     openDevTools: () => void
     minimizeWindow: () => void

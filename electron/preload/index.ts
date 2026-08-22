@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 export type SystemFontInfo = {
   path: string
   name: string
+  familyName: string
 }
 
 export type AppInfo = {
@@ -13,7 +14,12 @@ export type AppInfo = {
   platform: string
 }
 
-export type SaveImagesResult = {
+export type ChooseFolderResult = {
+  canceled: boolean
+  path?: string
+}
+
+export type SaveFilesResult = {
   canceled: boolean
   path?: string
   count?: number
@@ -23,8 +29,10 @@ const api = {
   listSystemFonts: () => ipcRenderer.invoke('fonts:list') as Promise<SystemFontInfo[]>,
   readSystemFont: (path: string) =>
     ipcRenderer.invoke('fonts:read', path) as Promise<Uint8Array | null>,
-  saveImages: (files: { name: string; data: Uint8Array }[]) =>
-    ipcRenderer.invoke('files:save-images', files) as Promise<SaveImagesResult>,
+  chooseFolder: (defaultPath?: string) =>
+    ipcRenderer.invoke('dialog:choose-folder', defaultPath) as Promise<ChooseFolderResult>,
+  saveFiles: (dir: string, files: { name: string; data: Uint8Array }[]) =>
+    ipcRenderer.invoke('files:save-images', dir, files) as Promise<SaveFilesResult>,
   getAppInfo: () => ipcRenderer.invoke('app:getInfo') as Promise<AppInfo>,
   openDevTools: () => ipcRenderer.send('app:open-devtools'),
   minimizeWindow: () => ipcRenderer.send('window:minimize'),
