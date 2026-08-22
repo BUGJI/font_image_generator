@@ -113,8 +113,9 @@ ipcMain.on('window:set-memory-enabled', (_event, enabled: boolean) => {
   windowMemoryEnabled = !!enabled
 })
 
-ipcMain.handle('fonts:list', () => {
-  return scanSystemFonts(localeToLanguageID(app.getLocale()))
+ipcMain.handle('fonts:list', (_event, preferredLocale?: string) => {
+  const locale = preferredLocale || app.getLocale()
+  return scanSystemFonts(localeToLanguageID(locale))
 })
 
 ipcMain.handle('fonts:read', (_event, path: string) => {

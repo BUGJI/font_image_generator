@@ -33,7 +33,7 @@ interface SaveFilesResult {
 
 interface Window {
   electronAPI?: {
-    listSystemFonts: () => Promise<SystemFontInfo[]>
+    listSystemFonts: (preferredLocale?: string) => Promise<SystemFontInfo[]>
     readSystemFont: (path: string) => Promise<Uint8Array | null>
     chooseFolder: (defaultPath?: string) => Promise<ChooseFolderResult>
     saveFiles: (dir: string, files: { name: string; data: Uint8Array }[]) => Promise<SaveFilesResult>

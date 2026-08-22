@@ -26,7 +26,8 @@ export type SaveFilesResult = {
 }
 
 const api = {
-  listSystemFonts: () => ipcRenderer.invoke('fonts:list') as Promise<SystemFontInfo[]>,
+  listSystemFonts: (preferredLocale?: string) =>
+    ipcRenderer.invoke('fonts:list', preferredLocale) as Promise<SystemFontInfo[]>,
   readSystemFont: (path: string) =>
     ipcRenderer.invoke('fonts:read', path) as Promise<Uint8Array | null>,
   chooseFolder: (defaultPath?: string) =>

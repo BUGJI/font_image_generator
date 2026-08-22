@@ -5,7 +5,7 @@ import { useI18n, SUPPORTED_LOCALES, type Locale } from '@/i18n'
 
 const emit = defineEmits<{ close: [] }>()
 
-const { themeMode, filenameFormat, windowMemory, rememberSaveLocation } = useSettings()
+const { themeMode, filenameFormat, windowMemory, rememberSaveLocation, preferAppLangForFontNames } = useSettings()
 const { t, locale } = useI18n()
 const activeTab = ref<'general' | 'dev' | 'about'>('general')
 const appInfo = ref<AppInfo | null>(null)
@@ -58,42 +58,58 @@ function openDevTools() {
         <div class="settings-content">
           <div v-if="activeTab === 'general'">
             <h3>{{ t('settings.general') }}</h3>
-            <div class="setting-row">
-              <span class="setting-label">{{ t('settings.language') }}</span>
-              <select v-model="locale" class="control">
-                <option v-for="l in locales" :key="l" :value="l">{{ t(`lang.${l}`) }}</option>
-              </select>
-            </div>
-            <div class="setting-row">
-              <span class="setting-label">{{ t('settings.theme') }}</span>
-              <div class="radio-group">
-                <label class="radio"><input type="radio" value="dark" v-model="themeMode"><span>{{ t('settings.theme.dark') }}</span></label>
-                <label class="radio"><input type="radio" value="light" v-model="themeMode"><span>{{ t('settings.theme.light') }}</span></label>
-                <label class="radio"><input type="radio" value="last" v-model="themeMode"><span>{{ t('settings.theme.last') }}</span></label>
+            <div class="setting-group">
+              <h4>{{ t('settings.group.general') }}</h4>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.language') }}</span>
+                <select v-model="locale" class="control">
+                  <option v-for="l in locales" :key="l" :value="l">{{ t(`lang.${l}`) }}</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.theme') }}</span>
+                <div class="radio-group">
+                  <label class="radio"><input type="radio" value="dark" v-model="themeMode"><span>{{ t('settings.theme.dark') }}</span></label>
+                  <label class="radio"><input type="radio" value="light" v-model="themeMode"><span>{{ t('settings.theme.light') }}</span></label>
+                  <label class="radio"><input type="radio" value="last" v-model="themeMode"><span>{{ t('settings.theme.last') }}</span></label>
+                </div>
               </div>
             </div>
-            <div class="setting-row">
-              <span class="setting-label">{{ t('settings.filename') }}</span>
-              <input v-model="filenameFormat" class="control" :placeholder="t('settings.filename.placeholder')">
-              <p class="hint">{{ t('settings.filename.hint', { ts: '{timestamp}', txt: '{text}', num: '{number}', ext: '{ext}' }) }}</p>
-              <div class="preset-buttons">
-                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}.{ext}')">{{ t('settings.filename.preset1') }}</button>
-                <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}{number}.{ext}')">{{ t('settings.filename.preset2') }}</button>
+            <div class="setting-group">
+              <h4>{{ t('settings.group.saving') }}</h4>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.filename') }}</span>
+                <input v-model="filenameFormat" class="control" :placeholder="t('settings.filename.placeholder')">
+                <p class="hint">{{ t('settings.filename.hint', { ts: '{timestamp}', txt: '{text}', num: '{number}', ext: '{ext}' }) }}</p>
+                <div class="preset-buttons">
+                  <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}.{ext}')">{{ t('settings.filename.preset1') }}</button>
+                  <button class="btn small" @click="applyFilenamePreset('{timestamp}.{text}{number}.{ext}')">{{ t('settings.filename.preset2') }}</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.fontNameLanguage') }}</span>
+                <label class="checkbox">
+                  <input v-model="preferAppLangForFontNames" type="checkbox">
+                  <span>{{ t('settings.fontNameLanguage.desc') }}</span>
+                </label>
+              </div>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.saveLocation') }}</span>
+                <label class="checkbox">
+                  <input v-model="rememberSaveLocation" type="checkbox">
+                  <span>{{ t('settings.saveLocation.desc') }}</span>
+                </label>
               </div>
             </div>
-            <div class="setting-row">
-              <span class="setting-label">{{ t('settings.windowMemory') }}</span>
-              <label class="checkbox">
-                <input v-model="windowMemory" type="checkbox">
-                <span>{{ t('settings.windowMemory.desc') }}</span>
-              </label>
-            </div>
-            <div class="setting-row">
-              <span class="setting-label">{{ t('settings.saveLocation') }}</span>
-              <label class="checkbox">
-                <input v-model="rememberSaveLocation" type="checkbox">
-                <span>{{ t('settings.saveLocation.desc') }}</span>
-              </label>
+            <div class="setting-group">
+              <h4>{{ t('settings.group.window') }}</h4>
+              <div class="setting-row">
+                <span class="setting-label">{{ t('settings.windowMemory') }}</span>
+                <label class="checkbox">
+                  <input v-model="windowMemory" type="checkbox">
+                  <span>{{ t('settings.windowMemory.desc') }}</span>
+                </label>
+              </div>
             </div>
           </div>
           <div v-else-if="activeTab === 'dev'">
@@ -134,13 +150,20 @@ function openDevTools() {
 }
 
 .settings-dialog {
-  width: 560px;
-  max-width: calc(100vw - 48px);
+  width: 60%;
+  min-height: 50%;
+  max-height: 90%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
   overflow: hidden;
+}
+
+@media (max-width: 768px) {
+  .settings-dialog {
+    width: 90%;
+  }
 }
 
 .settings-header {
@@ -223,6 +246,25 @@ function openDevTools() {
 
 .setting-row {
   margin-bottom: 18px;
+}
+
+.setting-group {
+  margin-bottom: 22px;
+}
+
+.setting-group h4 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 0 0 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.setting-group h4:not(:first-child) {
+  margin-top: 4px;
 }
 
 .setting-label {

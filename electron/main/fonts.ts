@@ -12,13 +12,17 @@ const FONT_EXTS = new Set(['.ttf', '.otf', '.ttc', '.otc'])
 
 export function localeToLanguageID(locale: string): number | undefined {
   const map: Record<string, number> = {
+    'zh': 0x0804,
     'zh-cn': 0x0804,
     'zh-tw': 0x0404,
     'zh-hk': 0x0c04,
     'zh-sg': 0x1004,
+    'en': 0x0409,
     'en-us': 0x0409,
     'en-gb': 0x0809,
+    'ja': 0x0411,
     'ja-jp': 0x0411,
+    'ko': 0x0412,
     'ko-kr': 0x0412,
     'fr-fr': 0x040c,
     'de-de': 0x0407,

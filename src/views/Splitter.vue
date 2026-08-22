@@ -6,8 +6,8 @@ import RgbaPicker from '@/components/RgbaPicker.vue'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
 
-const { filenameFormat, rememberSaveLocation, lastSaveDir } = useSettings()
-const { t } = useI18n()
+const { filenameFormat, rememberSaveLocation, lastSaveDir, preferAppLangForFontNames } = useSettings()
+const { t, locale: appLocale } = useI18n()
 
 const splitterTags = ref<string[]>([])
 const selectedIndices = new Set<number>()
@@ -336,7 +336,8 @@ function startPreviewCycle() {
 async function loadFonts() {
   fontLoading.value = true
   try {
-    fonts.value = (await window.electronAPI?.listSystemFonts()) ?? []
+    const preferredLocale = preferAppLangForFontNames.value ? appLocale.value : undefined
+    fonts.value = (await window.electronAPI?.listSystemFonts(preferredLocale)) ?? []
     fontStatus.value = ''
   } catch (err) {
     console.error(err)
@@ -345,6 +346,10 @@ async function loadFonts() {
     fontLoading.value = false
   }
 }
+
+watch([preferAppLangForFontNames, appLocale], () => {
+  loadFonts()
+})
 
 async function onFontSelect() {
   const f = fonts.value.find(x => x.path === selectedFontPath.value)
