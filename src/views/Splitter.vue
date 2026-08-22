@@ -353,15 +353,17 @@ async function onFontSelect() {
   try {
     const ext = f.path.slice(f.path.lastIndexOf('.')).toLowerCase()
     if (ext === '.ttc' || ext === '.otc') {
-      const family = f.familyName || f.name
-      if (document.fonts.check(`32px "${family}"`)) {
-        loadedFontName.value = family
-        isCustomFont.value = true
-        bold.value = false
-        italic.value = false
-        fontStatus.value = t('status.fontLoaded', { name: f.name })
-        updatePreview()
-        return
+      const candidates = [...new Set([f.familyName, f.name].filter(Boolean))]
+      for (const family of candidates) {
+        if (document.fonts.check(`32px "${family}"`)) {
+          loadedFontName.value = family
+          isCustomFont.value = true
+          bold.value = false
+          italic.value = false
+          fontStatus.value = t('status.fontLoaded', { name: f.name })
+          updatePreview()
+          return
+        }
       }
       fontStatus.value = t('status.fontLoadFailed')
       return

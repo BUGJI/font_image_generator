@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'ele
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { scanSystemFonts, readSystemFont } from './fonts'
+import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
 
 const isDev = !app.isPackaged
 
@@ -114,7 +114,7 @@ ipcMain.on('window:set-memory-enabled', (_event, enabled: boolean) => {
 })
 
 ipcMain.handle('fonts:list', () => {
-  return scanSystemFonts()
+  return scanSystemFonts(localeToLanguageID(app.getLocale()))
 })
 
 ipcMain.handle('fonts:read', (_event, path: string) => {
