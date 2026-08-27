@@ -197,13 +197,41 @@ function formatTimestamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
 }
 
+// 文件名长度限制：总长度上限 + 每个占位符规则的最大长度
+const MAX_FILENAME_TOTAL = 150
+const MAX_TEXT_LEN = 60
+const MAX_EXT_LEN = 10
+
+function truncateStr(s: string, max: number) {
+  if (max <= 0) return ''
+  const chars = Array.from(s)
+  return chars.length > max ? chars.slice(0, max).join('') : s
+}
+
 function buildFilename(tag: string, index: number, ts = formatTimestamp()) {
   const fmt = filenameFormat.value || '{timestamp}.{text}.{ext}'
-  return fmt
+  // 每个规则的最大长度（timestamp 固定 15 位、number 固定 8 位，无需限制）
+  const textPart = truncateStr(tag.replace(/\n/g, ' '), MAX_TEXT_LEN)
+  const extPart = truncateStr(getExt().slice(1), MAX_EXT_LEN)
+  let name = fmt
     .replace(/\{timestamp\}/g, ts)
-    .replace(/\{text\}/g, tag.replace(/\n/g, ' '))
+    .replace(/\{text\}/g, textPart)
     .replace(/\{number\}/g, pad8(index + 1))
-    .replace(/\{ext\}/g, getExt().slice(1))
+    .replace(/\{ext\}/g, extPart)
+  // 总长度上限：超限时优先压缩 {text} 部分（若格式不含 {text}，则直接截断整体）
+  if (name.length > MAX_FILENAME_TOTAL) {
+    const overflow = name.length - MAX_FILENAME_TOTAL
+    const textSlice = truncateStr(textPart, textPart.length - overflow)
+    name = fmt
+      .replace(/\{timestamp\}/g, ts)
+      .replace(/\{text\}/g, textSlice)
+      .replace(/\{number\}/g, pad8(index + 1))
+      .replace(/\{ext\}/g, extPart)
+    if (name.length > MAX_FILENAME_TOTAL) {
+      name = truncateStr(name, MAX_FILENAME_TOTAL)
+    }
+  }
+  return name
 }
 
 function hexToRgba(hex: string) {
