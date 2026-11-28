@@ -6,17 +6,18 @@ A desktop app built with **Electron + Vue 3 + Vite + TypeScript** that renders t
 
 ## Features
 
-- **Batch text rendering**: Enter a block of text and split it by "character / word / line" with one click, or add items one by one — images are generated for each item automatically
-- **System font support**: Scans local TTF / OTF fonts (Windows / macOS / Linux) and embeds them for preview and export
+- **Batch text rendering**: Split by "character / word / line" (grapheme-aware characters, locale-aware words) with a live count of what will be added or skipped, or add items one by one; supports strict / ignore-case / allow-duplicates dedupe modes
+- **System font support**: Scans local TTF / OTF fonts (Windows / macOS / Linux), embeds them for preview and export; the font list supports search, virtual scrolling and recent items
+- **Undo / redo**: Add, split, delete, clear, rename and drag-reorder can be undone with `Ctrl+Z` / `Ctrl+Shift+Z`
 - **Rich style options**:
   - Canvas width / height, text color, background color (RGBA transparency supported)
   - Font scale, letter spacing, line height, X / Y offset
   - Bold / italic / underline / strikethrough
   - Custom CSS styles with built-in presets: font stroke, anaglyph, 3D rotation, blur, glow
-- **Live preview**: Auto-cycles preview of every text every 1 second; warns when text exceeds canvas bounds and lets you jump to it
-- **Multiple export methods**: Save to folder or bundle as ZIP; PNG / JPG / WEBP formats
-- **Custom filenames**: `{timestamp}` `{text}` `{number}` `{ext}` placeholder templates
-- **Convenient interactions**: Click to select (Ctrl multi-select / Shift range-select), click selected item to edit, Delete to remove, drag to reorder, F2 to rename
+- **Live preview**: Auto-cycles texts with a configurable interval (default 1 second) and play/pause; warns when text exceeds canvas bounds and lets you jump to it
+- **Multiple export methods**: Save to folder or bundle as ZIP; PNG / JPG / WEBP formats; existing files can be renamed, overwritten or skipped
+- **Custom filenames**: `{timestamp}` `{text}` `{number}` `{ext}` placeholder templates; text length and number padding are configurable
+- **Convenient interactions**: Click to select (Ctrl multi-select / Shift range-select), click again to edit, Delete to remove, drag to reorder, F2 to rename; arrow keys move focus between texts
 - **Desktop experience**: Frameless window, light/dark theme, window size memory, settings panel
 
 <img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
@@ -26,7 +27,7 @@ A desktop app built with **Electron + Vue 3 + Vite + TypeScript** that renders t
 | Layer | Technology |
 | --- | --- |
 | Desktop framework | Electron 43 |
-| Frontend framework | Vue 3 (Composition API) + Vue Router |
+| Frontend framework | Vue 3 (Composition API) |
 | Build tool | Vite 8 + vue-tsc |
 | Language | TypeScript |
 | Rendering / export | html-to-image (Canvas) |
@@ -47,6 +48,12 @@ npm run build
 
 # Preview the build output only
 npm run preview
+
+# Run unit tests (splitting, filenames, CSS parsing, clamps)
+npm test
+
+# Type-check only
+npm run typecheck
 ```
 
 Build artifacts are output to the `release/` directory (e.g. `Font Generate Setup 1.0.0.exe`).
@@ -55,11 +62,12 @@ Build artifacts are output to the `release/` directory (e.g. `Font Generate Setu
 
 1. **Enter text**: Type content in the left text box
    - Click **Add** or press `Ctrl+Enter` to add items one by one
-   - Click **Split by char / word / line** or press `Alt+1 / Alt+2 / Alt+3` to split in batch
-2. **Choose a font**: Pick a font file from the system font list (embedded automatically) or use the default `sans-serif`
+   - Choose **Chars / Words / Lines** and click **Split** (or press `Alt+1 / Alt+2 / Alt+3`); the live preview shows how many items will be added or skipped
+   - **Ignore punctuation** and the dedupe mode (strict / ignore case / allow duplicates) are optional; use the undo button or `Ctrl+Z` to revert
+2. **Choose a font**: Open the font picker and search system fonts (embedded automatically) or use the default `sans-serif`
 3. **Adjust styles**: Set canvas size, colors, font size, spacing, etc.; for fancier effects write CSS directly in the **Custom CSS** box or use the preset buttons
-4. **Preview**: The center area cycles through every text every 1 second; a red warning means some text exceeds the canvas
-5. **Export**: Click **Save to folder** at the bottom right to save in batch, or expand the menu to choose **Save as ZIP**
+4. **Preview**: The center area cycles through every text (play/pause, previous/next, fit or click the percentage to zoom); a red warning means some text exceeds the canvas
+5. **Export**: Choose **All** or **Selected** in the bottom bar, click **Save to folder**, use the copy button for the current image, or expand the menu to choose **Save as ZIP**
 
 ### Language Settings
 
@@ -77,6 +85,13 @@ Open **Settings → General → Language** to switch between 简体中文 / Engl
 | `F2` | Rename selected text |
 | `Ctrl+Click` | Multi-select |
 | `Shift+Click` | Range-select |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
+| `Space` | Toggle selection of the focused text |
+| `Enter` | Edit the focused text |
+| `↑ / ↓ / ← / →` | Move focus between texts |
+| `Home` / `End` | Jump to the first / last text |
+| `Ctrl+Wheel` | Zoom the preview |
 
 ### Filename Placeholders
 
@@ -84,10 +99,12 @@ Open **Settings → General → Language** to switch between 简体中文 / Engl
 | --- | --- |
 | `{timestamp}` | Timestamp (`yyyyMMdd-HHmmss`) |
 | `{text}` | Text content |
-| `{number}` | Text number (zero-padded to 8 digits) |
+| `{number}` | Text number (zero-padded to 8 digits by default, configurable 1–8) |
 | `{ext}` | Extension (without dot) |
 
 Default format: `{timestamp}.{text}.{ext}`, configurable under **Settings → Filename preference**.
+
+> Windows-invalid characters in the text are replaced with `_`; existing files are renamed with `-2`, `-3` by default, or can be overwritten/skipped under **Settings → Saving**.
 
 ## Project Structure
 
@@ -95,12 +112,15 @@ Default format: `{timestamp}.{text}.{ext}`, configurable under **Settings → Fi
 font_generate/
 ├── electron/            # Electron main process & preload scripts
 │   ├── main/            # Main process (window, system font scan, file-save IPC)
-│   └── preload/         # contextBridge preload
+│   ├── preload/         # contextBridge preload
+│   └── shared/          # IPC types shared by main and renderer
+├── shared/              # Filename sanitizing shared by both processes
+├── public/              # Static assets (theme bootstrap script)
 ├── src/                 # Renderer process
-│   ├── components/      # Settings panel, RGBA color picker, etc.
-│   ├── composables/     # Settings persistence (theme, filename format, window memory)
+│   ├── components/      # Settings, color picker, export bar; splitter/ has text, tags, font, inspector, preview; fields/ has form controls
+│   ├── composables/     # Settings persistence, workspace, tags, fonts, preview, export, splitter context
 │   ├── i18n/            # Locale messages (zh-CN / en / ko)
-│   ├── router/          # Router (hash mode)
+│   ├── lib/             # Pure helpers (filename, CSS parsing)
 │   ├── views/           # Main Splitter view
 │   └── main.ts          # App entry
 ├── index.html

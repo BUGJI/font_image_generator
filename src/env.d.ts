@@ -6,43 +6,12 @@ declare module '*.vue' {
   export default component
 }
 
-interface SystemFontInfo {
-  path: string
-  name: string
-  familyName: string
-}
-
-interface AppInfo {
-  version: string
-  electron: string
-  chrome: string
-  node: string
-  platform: string
-}
-
-interface ChooseFolderResult {
-  canceled: boolean
-  path?: string
-}
-
-interface SaveFilesResult {
-  canceled: boolean
-  path?: string
-  count?: number
-}
+type SystemFontInfo = import('../electron/shared/ipc').SystemFontInfo
+type AppInfo = import('../electron/shared/ipc').AppInfo
+type ChooseFolderResult = import('../electron/shared/ipc').ChooseFolderResult
+type SaveFilesResult = import('../electron/shared/ipc').SaveFilesResult
+type SaveZipResult = import('../electron/shared/ipc').SaveZipResult
 
 interface Window {
-  electronAPI?: {
-    listSystemFonts: (preferredLocale?: string) => Promise<SystemFontInfo[]>
-    readSystemFont: (path: string) => Promise<Uint8Array | null>
-    chooseFolder: (defaultPath?: string) => Promise<ChooseFolderResult>
-    saveFiles: (dir: string, files: { name: string; data: Uint8Array }[]) => Promise<SaveFilesResult>
-    getAppInfo: () => Promise<AppInfo>
-    openDevTools: () => void
-    minimizeWindow: () => void
-    toggleMaximizeWindow: () => void
-    closeWindow: () => void
-    setWindowMemoryEnabled: (enabled: boolean) => void
-    onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
-  }
+  electronAPI?: import('../electron/shared/ipc').ElectronAPI
 }

@@ -1,31 +1,32 @@
 {
   "name": "font-generate",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "字体生成工具",
   "main": "dist-electron/main/index.js",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && electron-builder",
-    "preview": "vite preview"
+    "build": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit && vite build && electron-builder",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "@vitejs/plugin-vue": "^6.0.8",
-    "html-to-image": "^1.11.13",
-    "jszip": "^3.10.1",
-    "vite": "^8.2.1",
-    "vue": "^3.5.41",
-    "vue-router": "^5.2.0"
-  },
   "devDependencies": {
+    "@floating-ui/vue": "^2.0.1",
+    "@tanstack/vue-virtual": "^3.13.54",
     "@types/node": "^26.2.0",
+    "@vitejs/plugin-vue": "^6.0.8",
     "electron": "^43.4.0",
     "electron-builder": "^26.15.3",
+    "html-to-image": "^1.11.13",
+    "jszip": "^3.10.1",
     "typescript": "5.9",
+    "vite": "^8.2.1",
     "vite-plugin-electron": "^1.1.1",
-    "vite-plugin-electron-renderer": "^1.0.0",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.41",
     "vue-tsc": "^3.3.10"
   },
   "build": {

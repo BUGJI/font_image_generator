@@ -6,11 +6,25 @@
   --border-strong: #ddd;
   --text: #333333;
   --text-secondary: #555555;
-  --muted: #999999;
-  --accent: #42b983;
+  --muted: #6b6b6b;
+  --accent: #257a52;
   --accent-contrast: #ffffff;
-  --accent-soft: #f0f8f4;
+  --accent-soft: #eef7f2;
+  --danger: #c0392b;
+  --danger-contrast: #ffffff;
+  --danger-soft: #fdf1f1;
+  --success: #2f7d5a;
+  --success-soft: #eef8f3;
+  --warning: #a16207;
+  --warning-soft: #fdf6e9;
   --checker: #d9d9d9;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.18);
+  --header-height: 42px;
 }
 
 :root.dark {
@@ -21,10 +35,17 @@
   --border-strong: #44464e;
   --text: #e6e6e6;
   --text-secondary: #b0b0b0;
-  --muted: #7c7f88;
+  --muted: #9aa0ab;
   --accent: #3ecf8e;
-  --accent-contrast: #ffffff;
+  --accent-contrast: #0b1f16;
   --accent-soft: #20342b;
+  --danger: #ff6b6b;
+  --danger-contrast: #2a0b0b;
+  --danger-soft: #3a2528;
+  --success: #4ade80;
+  --success-soft: #1d332a;
+  --warning: #fbbf24;
+  --warning-soft: #3a2f1d;
   --checker: #383b42;
 }
 
@@ -47,20 +68,25 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-section {
-  background: var(--surface);
-  padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
-section h2 {
-  margin-bottom: 1rem;
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-section p {
-  line-height: 1.8;
-  color: var(--text-secondary);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -75,4 +101,150 @@ section p {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
+}
+
+/* ---------- 共享表单控件 ---------- */
+.btn {
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, filter 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn:active:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.btn.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--danger-contrast);
+}
+
+.btn.small {
+  padding: 4px 8px;
+  font-size: 0.75rem;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.control {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+
+textarea,
+textarea.control {
+  width: 100%;
+  min-height: 110px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  resize: vertical;
+}
+
+textarea::placeholder,
+.control::placeholder {
+  color: var(--muted);
+}
+
+input[type='range'] {
+  accent-color: var(--accent);
+}
+
+.hint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+
+.form-grid label,
+.form-grid .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.form-grid label > span:first-child b {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline input[type='number'],
+.inline input[type='range'] {
+  flex: 1;
+}
+
+.option-group {
+  margin-bottom: 14px;
+}
+
+.group-title {
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
 }

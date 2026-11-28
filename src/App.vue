@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import AppSettings from '@/components/AppSettings.vue'
-import { useSettings } from '@/composables/useSettings'
+import ToastHost from '@/components/ToastHost.vue'
+import Splitter from '@/views/Splitter.vue'
+import { useSettings, type ThemeMode } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
+import ConfirmHost from '@/components/ConfirmHost.vue'
 
 const { t } = useI18n()
 
@@ -18,14 +20,34 @@ watch(windowMemory, v => {
   window.electronAPI?.setWindowMemoryEnabled(v)
 })
 
+// 设置里切换主题后立即生效，不需要重启
+watch(themeMode, mode => applyThemeMode(mode))
+
 function applyTheme(dark: boolean) {
   isDark.value = dark
   document.documentElement.classList.toggle('dark', dark)
   localStorage.setItem('theme', dark ? 'dark' : 'light')
 }
 
+function applyThemeMode(mode: ThemeMode) {
+  if (mode === 'dark') {
+    applyTheme(true)
+    return
+  }
+  if (mode === 'light') {
+    applyTheme(false)
+    return
+  }
+  const saved = localStorage.getItem('theme')
+  if (saved === 'dark') applyTheme(true)
+  else if (saved === 'light') applyTheme(false)
+  else applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+
 function toggleTheme() {
   applyTheme(!isDark.value)
+  // 手动切换后把默认主题改为「上次设置」，否则重启会被 dark/light 预设覆盖
+  themeMode.value = 'last'
 }
 
 function minimize() {
@@ -43,14 +65,7 @@ function closeWindow() {
 onMounted(() => {
   window.electronAPI?.setWindowMemoryEnabled(windowMemory.value)
 
-  if (themeMode.value === 'dark') applyTheme(true)
-  else if (themeMode.value === 'light') applyTheme(false)
-  else {
-    const saved = localStorage.getItem('theme')
-    if (saved === 'dark') applyTheme(true)
-    else if (saved === 'light') applyTheme(false)
-    else applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
-  }
+  applyThemeMode(themeMode.value)
 
   offMaximized = window.electronAPI?.onMaximizedChange(max => (isMaximized.value = max))
 })
@@ -62,16 +77,16 @@ onUnmounted(() => {
 
 <template>
   <div class="app">
-    <header class="app-header" @dblclick="toggleMaximize">
+    <header class="app-header">
       <span class="app-title">{{ t('app.title') }}</span>
       <div class="titlebar-controls">
-        <button class="tb-btn" :title="t('titlebar.settings')" @click="settingsOpen = true">
+        <button class="tb-btn" :title="t('titlebar.settings')" :aria-label="t('titlebar.settings')" @click="settingsOpen = true">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-        <button class="tb-btn" :title="t('titlebar.toggleTheme')" @click="toggleTheme">
+        <button class="tb-btn" :title="t('titlebar.toggleTheme')" :aria-label="t('titlebar.toggleTheme')" :aria-pressed="isDark" @click="toggleTheme">
           <svg v-if="!isDark" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <circle cx="12" cy="12" r="4"></circle>
             <line x1="12" y1="2" x2="12" y2="4"></line>
@@ -87,12 +102,12 @@ onUnmounted(() => {
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
         </button>
-        <button class="tb-btn" :title="t('titlebar.minimize')" @click="minimize">
+        <button class="tb-btn" :title="t('titlebar.minimize')" :aria-label="t('titlebar.minimize')" @click="minimize">
           <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1">
             <line x1="0" y1="5" x2="10" y2="5"></line>
           </svg>
         </button>
-        <button class="tb-btn" :title="isMaximized ? t('titlebar.restore') : t('titlebar.maximize')" @click="toggleMaximize">
+        <button class="tb-btn" :title="isMaximized ? t('titlebar.restore') : t('titlebar.maximize')" :aria-label="isMaximized ? t('titlebar.restore') : t('titlebar.maximize')" @click="toggleMaximize">
           <svg v-if="!isMaximized" viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1">
             <rect x="0.5" y="0.5" width="9" height="9"></rect>
           </svg>
@@ -101,7 +116,7 @@ onUnmounted(() => {
             <path d="M2.5 2.5 V0.5 H9.5 V7.5 H7.5"></path>
           </svg>
         </button>
-        <button class="tb-btn close" :title="t('titlebar.close')" @click="closeWindow">
+        <button class="tb-btn close" :title="t('titlebar.close')" :aria-label="t('titlebar.close')" @click="closeWindow">
           <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1">
             <line x1="0" y1="0" x2="10" y2="10"></line>
             <line x1="10" y1="0" x2="0" y2="10"></line>
@@ -110,16 +125,18 @@ onUnmounted(() => {
       </div>
     </header>
     <main class="app-main">
-      <RouterView />
+      <Splitter />
     </main>
 
     <AppSettings v-if="settingsOpen" @close="settingsOpen = false" />
+    <ConfirmHost />
+    <ToastHost />
   </div>
 </template>
 
 <style scoped>
 .app {
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -129,7 +146,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 42px;
+  height: var(--header-height);
   padding-left: 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -176,13 +193,8 @@ onUnmounted(() => {
 
 .app-main {
   flex: 1;
-  padding: 20px;
-  overflow: auto;
-}
-
-@media (max-width: 800px) {
-  .app-main {
-    padding: 12px;
-  }
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 </style>

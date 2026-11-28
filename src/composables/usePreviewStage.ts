@@ -1,0 +1,332 @@
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref
+} from 'vue'
+import { useI18n } from '@/i18n'
+import { useSettings } from '@/composables/useSettings'
+import { measureTextMultiline } from '@/lib/measure'
+import { clampDimension, type ImageOptions } from '@/composables/useImageOptions'
+
+type ZoomMode = 'fit' | 'actual' | 'custom'
+
+interface PreviewStageParams {
+  tags: Ref<string[]> | ComputedRef<string[]>
+  currentIndex: Ref<number>
+  options: ImageOptions
+  getCanvasWidth: () => number
+  getCanvasHeight: () => number
+  fontSize: Ref<number>
+  buildFontString: (size: number) => string
+  getTextExtraBounds: () => { x: number; y: number }
+  hasCustomTransform?: ComputedRef<boolean>
+  buildFilename: (tag: string, index: number) => string
+  previewBox: Ref<HTMLElement | null>
+}
+
+export function usePreviewStage(params: PreviewStageParams) {
+  const { t } = useI18n()
+  const { previewInterval, previewAutoplay } = useSettings()
+
+  const { previewBox } = params
+  const previewText = ref('')
+  const previewFilename = ref('-')
+  const warningVisible = ref(false)
+  const warningText = ref('')
+  const playing = ref(previewAutoplay.value)
+
+  let warningJumpIndex: number[] = []
+  let previewTimer: ReturnType<typeof setInterval> | null = null
+  let previewFrame = 0
+  let overflowPending = false
+  let overflowTimer: ReturnType<typeof setTimeout> | null = null
+  let measureCanvas: HTMLCanvasElement | null = null
+  let boxObserver: ResizeObserver | null = null
+
+  const zoomMode = ref<ZoomMode>('fit')
+  const customZoom = ref(1)
+  const fitScale = ref(1)
+  const previewScale = computed(() => {
+    if (zoomMode.value === 'fit') return fitScale.value
+    if (zoomMode.value === 'actual') return 1
+    return customZoom.value
+  })
+
+  function setFont(ctx: CanvasRenderingContext2D, fontSize: number) {
+    ctx.font = params.buildFontString(fontSize)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+  }
+
+  function renderPreview() {
+    const count = params.tags.value.length
+    const index = count > 0 ? params.currentIndex.value % count : 0
+    const tag = count > 0 ? params.tags.value[index] : ''
+    previewText.value = tag
+    previewFilename.value = tag ? params.buildFilename(tag, index) : '-'
+  }
+
+  function schedulePreviewFrame() {
+    if (previewFrame) return
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0
+      renderPreview()
+      // 如果这一帧内还要求过完整刷新，把防抖的越界检查补上，避免被合并丢掉
+      if (overflowPending) {
+        overflowPending = false
+        scheduleOverflowCheck()
+      }
+    })
+  }
+
+  function updatePreview() {
+    overflowPending = true
+    schedulePreviewFrame()
+  }
+
+  // 只刷新预览文字/文件名，不做全量度量（用于每秒轮播）
+  function updatePreviewText() {
+    schedulePreviewFrame()
+  }
+
+  function scheduleOverflowCheck() {
+    if (overflowTimer) clearTimeout(overflowTimer)
+    overflowTimer = setTimeout(runOverflowCheck, 150)
+  }
+
+  function runOverflowCheck() {
+    overflowTimer = null
+    const tags = params.tags.value
+    if (tags.length === 0) {
+      warningJumpIndex = []
+      warningVisible.value = false
+      return
+    }
+    // 自定义 transform（3D 旋转等）会改变实际占位，按纯文本度量判断会误报
+    if (params.hasCustomTransform?.value) {
+      warningJumpIndex = []
+      warningVisible.value = false
+      return
+    }
+    if (!measureCanvas) measureCanvas = document.createElement('canvas')
+    const ctx = measureCanvas.getContext('2d')
+    if (!ctx) return
+
+    const canvasWidth = params.getCanvasWidth()
+    const canvasHeight = params.getCanvasHeight()
+    const letterSpacing = Number(params.options.letterSpacing) || 0
+    const fontSize = params.fontSize.value
+    const lineHeight = fontSize * (Number(params.options.lineHeight) > 0 ? Number(params.options.lineHeight) : 1.2)
+    const extra = params.getTextExtraBounds()
+    setFont(ctx, fontSize)
+    const centerX = canvasWidth / 2 + (Number(params.options.x) || 0)
+    const centerY = canvasHeight / 2 + (Number(params.options.y) || 0)
+    const truncated: number[] = []
+
+    tags.forEach((tag, index) => {
+      const mw = measureTextMultiline(ctx, tag, letterSpacing)
+      const lines = tag.split('\n')
+      const totalTextHeight = lineHeight * lines.length
+      const halfW = mw / 2 + Math.abs(letterSpacing) / 2 + extra.x
+      const halfH = totalTextHeight / 2 + extra.y
+      if (
+        centerX - halfW < 0 || centerX + halfW > canvasWidth ||
+        centerY - halfH < 0 || centerY + halfH > canvasHeight
+      ) {
+        truncated.push(index)
+      }
+    })
+
+    warningJumpIndex = truncated
+    if (truncated.length > 0) {
+      warningVisible.value = true
+      warningText.value = t('status.warningTruncated', { count: truncated.length })
+    } else {
+      warningVisible.value = false
+    }
+  }
+
+  function onWarningClick() {
+    if (warningJumpIndex.length === 0) return
+    let nextIndex = warningJumpIndex.find(i => i > params.currentIndex.value)
+    if (nextIndex === undefined) nextIndex = warningJumpIndex[0]
+    params.currentIndex.value = nextIndex
+    startPreviewCycle()
+    updatePreviewText()
+  }
+
+  function stopPreviewCycle() {
+    if (previewTimer) clearInterval(previewTimer)
+    previewTimer = null
+  }
+
+  function startPreviewCycle() {
+    stopPreviewCycle()
+    if (!playing.value) return
+    const intervalMs = Math.min(10000, Math.max(500, previewInterval.value * 1000))
+    previewTimer = setInterval(() => {
+      // 窗口隐藏时不要空转；只有 0/1 个文本时轮播也没有意义
+      if (document.hidden) return
+      const count = params.tags.value.length
+      if (count < 2) return
+      params.currentIndex.value = (params.currentIndex.value % count + 1) % count
+      updatePreviewText()
+    }, intervalMs)
+  }
+
+  function toggleCycle() {
+    playing.value = !playing.value
+    previewAutoplay.value = playing.value
+    if (playing.value) {
+      startPreviewCycle()
+    } else {
+      stopPreviewCycle()
+    }
+  }
+
+  // 手动切换预览；选中标签只影响导出范围，不再限制预览轮播
+  function stepPreview(delta: number) {
+    const count = params.tags.value.length
+    if (count < 2) return
+    params.currentIndex.value = ((params.currentIndex.value % count) + delta + count) % count
+    updatePreviewText()
+  }
+
+  watch(previewInterval, () => {
+    if (playing.value) startPreviewCycle()
+  })
+
+  watch(previewAutoplay, value => {
+    if (value === playing.value) return
+    playing.value = value
+    if (value) startPreviewCycle()
+    else stopPreviewCycle()
+  })
+
+  function updatePreviewScale() {
+    const box = previewBox.value
+    if (!box) return
+    // 舞台左右各 24px 内边距，缩放要扣掉，避免画布被内边距裁掉
+    const availableW = box.clientWidth - 48
+    const availableH = box.clientHeight - 48
+    if (availableW <= 0 || availableH <= 0) return
+    const s = Math.min(
+      availableW / params.getCanvasWidth(),
+      availableH / params.getCanvasHeight(),
+      4
+    )
+    fitScale.value = Math.max(0.01, s)
+  }
+
+  function setZoom(value: number) {
+    // 限制缩放后的画布边长，避免 8192 画布放大后生成超大 DOM
+    const maxZoom = Math.min(8, 16384 / Math.max(params.getCanvasWidth(), params.getCanvasHeight()))
+    customZoom.value = Math.min(maxZoom, Math.max(0.05, value))
+    zoomMode.value = 'custom'
+  }
+
+  function zoomIn() {
+    setZoom(previewScale.value * 1.25)
+  }
+
+  function zoomOut() {
+    setZoom(previewScale.value / 1.25)
+  }
+
+  function zoomFit() {
+    zoomMode.value = 'fit'
+  }
+
+  function zoomActual() {
+    zoomMode.value = 'actual'
+  }
+
+  function onStageWheel(e: WheelEvent) {
+    setZoom(previewScale.value * (e.deltaY < 0 ? 1.1 : 1 / 1.1))
+  }
+
+  function autoFitWidth() {
+    if (params.tags.value.length === 0) return
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const letterSpacing = Number(params.options.letterSpacing) || 0
+    const fontSize = params.fontSize.value
+    const extra = params.getTextExtraBounds()
+    setFont(ctx, fontSize)
+    let maxW = 0
+    params.tags.value.forEach(tag => {
+      const mw = measureTextMultiline(ctx, tag, letterSpacing)
+      if (mw > maxW) maxW = mw
+    })
+    if (maxW > 0) {
+      params.options.width = clampDimension(Math.ceil((maxW + Math.abs(letterSpacing) + extra.x * 2) * 1.1))
+      updatePreview()
+    }
+  }
+
+  const previewScaleStyle = computed(() => ({
+    transform: `scale(${previewScale.value})`,
+    transformOrigin: 'top left'
+  }))
+
+  const frameStyle = computed(() => ({
+    width: `${params.getCanvasWidth() * previewScale.value}px`,
+    height: `${params.getCanvasHeight() * previewScale.value}px`
+  }))
+
+  watch(() => [params.options.width, params.options.height], () => {
+    updatePreviewScale()
+    if (zoomMode.value === 'custom') setZoom(customZoom.value)
+  })
+
+  onMounted(() => {
+    updatePreview()
+    updatePreviewScale()
+    startPreviewCycle()
+    nextTick(() => {
+      if (!previewBox.value) return
+      boxObserver = new ResizeObserver(() => updatePreviewScale())
+      boxObserver.observe(previewBox.value)
+      updatePreviewScale()
+    })
+  })
+
+  onUnmounted(() => {
+    stopPreviewCycle()
+    if (previewFrame) cancelAnimationFrame(previewFrame)
+    if (overflowTimer) clearTimeout(overflowTimer)
+    boxObserver?.disconnect()
+  })
+
+  return {
+    previewBox,
+    previewText,
+    previewFilename,
+    previewScale,
+    previewInterval,
+    zoomMode,
+    warningVisible,
+    warningText,
+    playing,
+    previewScaleStyle,
+    frameStyle,
+    updatePreview,
+    onWarningClick,
+    zoomIn,
+    zoomOut,
+    zoomFit,
+    zoomActual,
+    onStageWheel,
+    toggleCycle,
+    stepPreview,
+    autoFitWidth
+  }
+}
+
+export type PreviewStageApi = ReturnType<typeof usePreviewStage>
