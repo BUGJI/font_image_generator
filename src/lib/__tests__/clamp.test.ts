@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_FONT_SIZE,
   MAX_OFFSET,
+  MIN_FONT_SIZE,
   clampDimension,
+  clampFontSize,
   clampNumber,
   clampScale,
   useImageOptions
@@ -36,5 +39,23 @@ describe('clamp helpers', () => {
     const { options: clamped } = useImageOptions({ x: 99999, y: -99999 })
     expect(clamped.x).toBe(MAX_OFFSET)
     expect(clamped.y).toBe(-MAX_OFFSET)
+  })
+
+  it('clamps fixed font size and restores the size mode', () => {
+    expect(clampFontSize(0)).toBe(MIN_FONT_SIZE)
+    expect(clampFontSize(99999)).toBe(MAX_FONT_SIZE)
+    expect(clampFontSize('abc', 100)).toBe(100)
+
+    const { options } = useImageOptions({})
+    expect(options.fontSizeMode).toBe('scale')
+    expect(options.fontSize).toBe(410)
+
+    const { options: fixed } = useImageOptions({
+      height: 1000,
+      fontSizeMode: 'fixed',
+      fontSize: 321.4
+    })
+    expect(fixed.fontSizeMode).toBe('fixed')
+    expect(fixed.fontSize).toBe(321)
   })
 })

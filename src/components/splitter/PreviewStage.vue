@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import ExportBar from '@/components/ExportBar.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
+import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
@@ -30,7 +31,8 @@ const {
   playing,
   toggleCycle,
   stepPreview,
-  onStageWheel
+  onStageWheel,
+  updatePreview
 } = preview
 
 const {
@@ -56,6 +58,53 @@ const positionLabel = computed(() => {
 
 function setExportScope(scope: 'all' | 'selected') {
   exportScope.value = scope
+}
+
+const dragging = ref(false)
+let dragPointerId = 0
+let dragStartX = 0
+let dragStartY = 0
+let dragStartOffsetX = 0
+let dragStartOffsetY = 0
+
+function onTextPointerDown(e: PointerEvent) {
+  if (saving.value || e.button !== 0 || !e.isPrimary || !previewText.value) return
+  dragPointerId = e.pointerId
+  dragStartX = e.clientX
+  dragStartY = e.clientY
+  dragStartOffsetX = Number(options.x) || 0
+  dragStartOffsetY = Number(options.y) || 0
+  dragging.value = true
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  } catch {
+    /* 合成事件或指针已释放时忽略 */
+  }
+}
+
+function onTextPointerMove(e: PointerEvent) {
+  if (!dragging.value || e.pointerId !== dragPointerId) return
+  const scale = previewScale.value || 1
+  const x = dragStartOffsetX + (e.clientX - dragStartX) / scale
+  const y = dragStartOffsetY + (e.clientY - dragStartY) / scale
+  options.x = Math.round(clampNumber(x, -MAX_OFFSET, MAX_OFFSET, dragStartOffsetX))
+  options.y = Math.round(clampNumber(y, -MAX_OFFSET, MAX_OFFSET, dragStartOffsetY))
+  updatePreview()
+}
+
+function endTextDrag(e: PointerEvent) {
+  if (!dragging.value) return
+  dragging.value = false
+  const target = e.currentTarget as HTMLElement | null
+  if (target?.hasPointerCapture?.(e.pointerId)) {
+    target.releasePointerCapture(e.pointerId)
+  }
+}
+
+function resetTextPosition() {
+  options.x = 0
+  options.y = 0
+  updatePreview()
 }
 </script>
 
@@ -128,7 +177,18 @@ function setExportScope(scope: 'all' | 'selected') {
     >
       <div class="artboard-frame" :style="frameStyle">
         <div class="preview-root" :style="[previewRootStyle, previewScaleStyle]">
-          <div class="preview-text" :style="previewTextStyle">{{ previewText }}</div>
+          <div
+            class="preview-text"
+            :class="{ dragging }"
+            :style="previewTextStyle"
+            :title="t('splitter.dragTextHint')"
+            @pointerdown="onTextPointerDown"
+            @pointermove="onTextPointerMove"
+            @pointerup="endTextDrag"
+            @pointercancel="endTextDrag"
+            @lostpointercapture="endTextDrag"
+            @dblclick="resetTextPosition"
+          >{{ previewText }}</div>
         </div>
       </div>
       <p v-if="items.length === 0" class="stage-empty">{{ t('splitter.emptyPreview') }}</p>
@@ -312,6 +372,13 @@ function setExportScope(scope: 'all' | 'selected') {
 .preview-text {
   white-space: pre-line;
   text-align: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.preview-text.dragging {
+  cursor: grabbing;
 }
 
 .stage-hint {

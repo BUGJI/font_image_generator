@@ -9,9 +9,11 @@ const props = withDefaults(defineProps<{
   step?: number
   wheelStep?: number
   unit?: string
+  disabled?: boolean
 }>(), {
   step: 1,
-  wheelStep: 1
+  wheelStep: 1,
+  disabled: false
 })
 
 const emit = defineEmits<{
@@ -26,12 +28,14 @@ function clamp(value: number) {
 }
 
 function commit(value: number) {
+  if (props.disabled) return
   const next = clamp(value)
   emit('update:modelValue', next)
   emit('commit', next)
 }
 
 function onRangeInput(e: Event) {
+  if (props.disabled) return
   emit('update:modelValue', Number((e.target as HTMLInputElement).value))
 }
 
@@ -40,6 +44,7 @@ function onRangeChange(e: Event) {
 }
 
 function onNumberInput(e: Event) {
+  if (props.disabled) return
   const n = Number((e.target as HTMLInputElement).value)
   if (Number.isFinite(n)) emit('update:modelValue', n)
 }
@@ -50,6 +55,7 @@ function onNumberBlur(e: Event) {
 }
 
 function onWheel(e: WheelEvent) {
+  if (props.disabled) return
   // 未聚焦时把滚轮让给面板滚动，避免「只是滚动页面却改了参数」
   if (document.activeElement !== e.currentTarget) return
   e.preventDefault()
@@ -70,6 +76,7 @@ function onWheel(e: WheelEvent) {
           :min="min"
           :max="max"
           :step="step"
+          :disabled="disabled"
           @input="onNumberInput"
           @blur="onNumberBlur"
           @wheel="onWheel"
@@ -84,6 +91,7 @@ function onWheel(e: WheelEvent) {
       :min="min"
       :max="max"
       :step="step"
+      :disabled="disabled"
       @input="onRangeInput"
       @change="onRangeChange"
       @wheel="onWheel"
@@ -96,6 +104,10 @@ function onWheel(e: WheelEvent) {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.range-field:has(input:disabled) {
+  opacity: 0.5;
 }
 
 .range-head {

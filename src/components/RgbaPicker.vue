@@ -4,7 +4,12 @@ import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 
-const props = defineProps<{ modelValue: string }>()
+const props = withDefaults(defineProps<{
+  modelValue: string
+  compact?: boolean
+}>(), {
+  compact: false
+})
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const hex = computed(() => props.modelValue.slice(0, 7))
@@ -31,6 +36,11 @@ function onColorInput(e: Event) {
 
 function onAlphaInput(e: Event) {
   update(hex.value, Number((e.target as HTMLInputElement).value))
+}
+
+function onAlphaNumberInput(e: Event) {
+  const n = Number((e.target as HTMLInputElement).value)
+  if (Number.isFinite(n)) update(hex.value, n)
 }
 
 function onHexInput(e: Event) {
@@ -76,7 +86,7 @@ async function pickColor() {
 </script>
 
 <template>
-  <div class="rgba-picker">
+  <div class="rgba-picker" :class="{ compact }">
     <div class="color-row">
       <input
         type="color"
@@ -108,8 +118,21 @@ async function pickColor() {
           </svg>
         </button>
       </div>
+      <span v-if="compact" class="alpha-inline">
+        <span class="alpha-label" aria-hidden="true">α</span>
+        <input
+          class="alpha-number"
+          type="number"
+          min="0"
+          max="100"
+          :value="alpha"
+          :aria-label="t('colorPicker.alpha')"
+          @input="onAlphaNumberInput"
+        >
+        <span class="alpha-unit">%</span>
+      </span>
     </div>
-    <label class="field alpha-field">
+    <label v-if="!compact" class="field alpha-field">
       <span class="field-label">{{ t('colorPicker.alpha') }}</span>
       <input
         class="alpha"
@@ -187,6 +210,35 @@ async function pickColor() {
   font-size: 0.72rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.alpha-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.alpha-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.alpha-number {
+  width: 44px;
+  padding: 3px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.alpha-unit {
+  color: var(--muted);
+  font-size: 0.7rem;
 }
 
 .hex-field {

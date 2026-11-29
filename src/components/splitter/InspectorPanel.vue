@@ -1,98 +1,143 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import AppearanceOptions from './AppearanceOptions.vue'
 import CanvasOptions from './CanvasOptions.vue'
-import TextOptions from './TextOptions.vue'
-import FontPicker from './FontPicker.vue'
+import PanelTabs from './PanelTabs.vue'
+import TypographyOptions from './TypographyOptions.vue'
+import { INSPECTOR_TABS, type InspectorTab } from './inspectorTabs'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
+
+const props = withDefaults(defineProps<{
+  activeTab?: InspectorTab
+  embedded?: boolean
+}>(), {
+  activeTab: 'font',
+  embedded: false
+})
+
+const emit = defineEmits<{
+  'update:activeTab': [value: InspectorTab]
+}>()
 
 const { t } = useI18n()
 const { exporter } = useSplitterContext()
 const saving = exporter.saving
-const activeTab = ref<'font' | 'canvas' | 'style'>('font')
-const root = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
 
-watch(activeTab, () => {
-  root.value?.scrollTo({ top: 0 })
-  const side = root.value?.closest('.side-left') as HTMLElement | null
-  side?.scrollTo({ top: 0 })
+const tabs = computed(() => INSPECTOR_TABS.map(tab => ({
+  key: tab.key,
+  label: t(tab.labelKey)
+})))
+
+watch(() => props.activeTab, () => {
+  if (!props.embedded) body.value?.scrollTo({ top: 0 })
 })
 
-const tabs = [
-  { key: 'font' as const, labelKey: 'splitter.inspector.font' },
-  { key: 'canvas' as const, labelKey: 'splitter.inspector.canvas' },
-  { key: 'style' as const, labelKey: 'splitter.inspector.style' }
-]
+function onTabChange(value: string) {
+  emit('update:activeTab', value as InspectorTab)
+}
 </script>
 
 <template>
-  <div ref="root" class="pane pane-inspector" :inert="saving" :aria-busy="saving">
-    <div class="inspector-tabs" role="tablist">
-      <button
-        v-for="tab in tabs"
-        :key="tab.key"
-        class="inspector-tab"
-        role="tab"
-        :aria-selected="activeTab === tab.key"
-        :class="{ active: activeTab === tab.key }"
-        @click="activeTab = tab.key"
+  <div
+    class="pane pane-inspector"
+    :class="{ embedded }"
+    :inert="saving"
+    :aria-busy="saving"
+  >
+    <div v-if="!embedded" class="inspector-tabs-wrap">
+      <PanelTabs
+        :model-value="activeTab"
+        :items="tabs"
+        :aria-label="t('splitter.tabOptions')"
+        @update:model-value="onTabChange"
+      />
+    </div>
+
+    <p v-if="saving" class="export-lock" role="status">
+      {{ t('splitter.exportLocked') }}
+    </p>
+
+    <div ref="body" class="inspector-body">
+      <div
+        v-show="activeTab === 'font'"
+        id="inspector-panel-font"
+        class="inspector-section"
+        role="tabpanel"
+        :aria-label="t('splitter.inspector.font')"
       >
-        {{ t(tab.labelKey) }}
-      </button>
-    </div>
+        <TypographyOptions />
+      </div>
 
-    <div v-show="activeTab === 'font'" class="inspector-section" role="tabpanel">
-      <h3>{{ t('splitter.systemFonts') }}</h3>
-      <FontPicker />
-    </div>
+      <div
+        v-show="activeTab === 'appearance'"
+        id="inspector-panel-appearance"
+        class="inspector-section"
+        role="tabpanel"
+        :aria-label="t('splitter.inspector.appearance')"
+      >
+        <AppearanceOptions />
+      </div>
 
-    <div v-show="activeTab === 'canvas'" class="inspector-section" role="tabpanel">
-      <CanvasOptions />
-    </div>
-
-    <div v-show="activeTab === 'style'" class="inspector-section" role="tabpanel">
-      <TextOptions />
+      <div
+        v-show="activeTab === 'canvas'"
+        id="inspector-panel-canvas"
+        class="inspector-section"
+        role="tabpanel"
+        :aria-label="t('splitter.inspector.canvas')"
+      >
+        <CanvasOptions />
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.inspector-tabs {
-  position: sticky;
-  top: -16px;
-  z-index: 3;
+.pane-inspector {
   display: flex;
-  gap: 4px;
-  margin: -16px -16px 12px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: var(--surface);
 }
 
-.inspector-tab {
+.inspector-tabs-wrap {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.export-lock {
+  flex: none;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.inspector-body {
   flex: 1;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  cursor: pointer;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
 }
 
-.inspector-tab:hover {
-  background: var(--surface-2);
-  color: var(--text);
+.pane-inspector.embedded {
+  display: block;
+  overflow: visible;
+  border: none;
 }
 
-.inspector-tab.active {
-  background: var(--accent);
-  color: var(--accent-contrast);
+.pane-inspector.embedded .inspector-body {
+  overflow: visible;
+  padding: 16px;
 }
 
-.inspector-section h3 {
-  margin-bottom: 10px;
-  color: var(--accent);
-  font-size: 0.95rem;
+.inspector-section {
+  min-width: 0;
 }
 </style>

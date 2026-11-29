@@ -35,14 +35,13 @@ export function stripCssComments(css: string) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '')
 }
 
-// 按顶层分号切分声明，避免 url(data:...;base64,...) 或引号内的分号被误切
-export function splitCssDeclarations(css: string): string[] {
-  const src = stripCssComments(css)
+// 按顶层分隔符切分，避免 url(data:...;base64,...)、rgb(...) 或引号内的分隔符被误切
+function splitTopLevel(input: string, separator: string): string[] {
   const result: string[] = []
   let depth = 0
   let quote = ''
   let buf = ''
-  for (const ch of src) {
+  for (const ch of input) {
     if (quote) {
       buf += ch
       if (ch === quote) quote = ''
@@ -55,15 +54,20 @@ export function splitCssDeclarations(css: string): string[] {
     }
     if (ch === '(') depth++
     else if (ch === ')' && depth > 0) depth--
-    if (ch === ';' && depth === 0) {
-      if (buf.trim()) result.push(buf)
+    if (ch === separator && depth === 0) {
+      result.push(buf)
       buf = ''
       continue
     }
     buf += ch
   }
-  if (buf.trim()) result.push(buf)
+  result.push(buf)
   return result
+}
+
+// 按顶层分号切分声明
+export function splitCssDeclarations(css: string): string[] {
+  return splitTopLevel(stripCssComments(css), ';').filter(decl => decl.trim())
 }
 
 export function parseRawCssDeclarations(css: string): Record<string, string> {
@@ -78,6 +82,12 @@ export function parseRawCssDeclarations(css: string): Record<string, string> {
   return result
 }
 
+export interface TextShadow {
+  offsetX: number
+  offsetY: number
+  blur: number
+}
+
 export interface ParsedCss {
   fontSize?: number
   fontWeight?: string
@@ -85,7 +95,63 @@ export interface ParsedCss {
   fontFamily?: string
   color?: string
   stroke?: { width: number; color: string }
-  textShadow?: { offsetX: number; offsetY: number; blur: number }
+  textShadows?: TextShadow[]
+}
+
+// 只解析「偏移量在前」的写法，形如 1px 2px 3px / 1px 2px 3px #000
+export function parseTextShadow(value: string): TextShadow | null {
+  const m = value.trim().match(/^(-?[\d.]+)(?:px)?\s+(-?[\d.]+)(?:px)?(?:\s+(-?[\d.]+)(?:px)?)?/)
+  if (!m) return null
+  return {
+    offsetX: parseFloat(m[1]),
+    offsetY: parseFloat(m[2]),
+    blur: m[3] ? parseFloat(m[3]) : 0
+  }
+}
+
+export function parseShadowList(value: string): TextShadow[] {
+  return splitTopLevel(value, ',')
+    .map(parseTextShadow)
+    .filter((shadow): shadow is TextShadow => shadow !== null)
+}
+
+// filter 中的 blur() 会外扩整个元素的渲染结果，叠加在阴影外扩之上
+export function parseFilterBlurRadius(value: string): number {
+  let total = 0
+  for (const match of String(value).matchAll(/blur\(\s*([\d.]+)(?:px)?\s*\)/g)) {
+    const n = parseFloat(match[1])
+    if (Number.isFinite(n)) total += n
+  }
+  return total
+}
+
+/** 从最终内联样式反推越界范围，效果器与自定义 CSS 共用同一套逻辑 */
+export function computeTextExtraBounds(style: Record<string, string>) {
+  let x = 0
+  let y = 0
+
+  const shadow = style['text-shadow']
+  if (shadow && shadow.trim() !== 'none') {
+    for (const item of parseShadowList(shadow)) {
+      x = Math.max(x, Math.abs(item.offsetX) + item.blur)
+      y = Math.max(y, Math.abs(item.offsetY) + item.blur)
+    }
+  }
+
+  const stroke = style['-webkit-text-stroke'] || style['text-stroke']
+  if (stroke) {
+    const match = stroke.match(/([\d.]+)/)
+    if (match) {
+      const width = parseFloat(match[1])
+      if (Number.isFinite(width)) {
+        x = Math.max(x, width)
+        y = Math.max(y, width)
+      }
+    }
+  }
+
+  const blur = parseFilterBlurRadius(style.filter || '')
+  return { x: x + blur, y: y + blur }
 }
 
 export function parseCustomCss(css: string): ParsedCss {
@@ -110,14 +176,8 @@ export function parseCustomCss(css: string): ParsedCss {
       const m = value.match(/([\d.]+)(?:px)?\s+(.+)/)
       if (m) result.stroke = { width: parseFloat(m[1]), color: m[2].trim() }
     } else if (prop === 'text-shadow') {
-      const m = value.match(/^\s*(-?[\d.]+)(?:px)?\s+(-?[\d.]+)(?:px)?(?:\s+(-?[\d.]+)(?:px)?)?/)
-      if (m) {
-        result.textShadow = {
-          offsetX: parseFloat(m[1]),
-          offsetY: parseFloat(m[2]),
-          blur: m[3] ? parseFloat(m[3]) : 0
-        }
-      }
+      const shadows = parseShadowList(value)
+      if (shadows.length > 0) result.textShadows = shadows
     }
   }
   return result

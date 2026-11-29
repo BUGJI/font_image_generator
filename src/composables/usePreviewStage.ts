@@ -11,7 +11,12 @@ import {
 import { useI18n } from '@/i18n'
 import { useSettings } from '@/composables/useSettings'
 import { measureTextMultiline } from '@/lib/measure'
-import { clampDimension, type ImageOptions } from '@/composables/useImageOptions'
+import {
+  MAX_OFFSET,
+  clampDimension,
+  clampNumber,
+  type ImageOptions
+} from '@/composables/useImageOptions'
 
 type ZoomMode = 'fit' | 'actual' | 'custom'
 
@@ -270,6 +275,44 @@ export function usePreviewStage(params: PreviewStageParams) {
     }
   }
 
+  function alignText(
+    horizontal: 'left' | 'center' | 'right',
+    vertical: 'top' | 'middle' | 'bottom'
+  ) {
+    const tags = params.tags.value
+    if (tags.length === 0) return
+    const tag = tags[params.currentIndex.value % tags.length] ?? ''
+    if (!tag) return
+
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const canvasWidth = params.getCanvasWidth()
+    const canvasHeight = params.getCanvasHeight()
+    const letterSpacing = Number(params.options.letterSpacing) || 0
+    const fontSize = params.fontSize.value
+    const lineHeight = fontSize * (Number(params.options.lineHeight) > 0
+      ? Number(params.options.lineHeight)
+      : 1.2)
+    const extra = params.getTextExtraBounds()
+    setFont(ctx, fontSize)
+    const textWidth = measureTextMultiline(ctx, tag, letterSpacing)
+    const halfW = textWidth / 2 + Math.abs(letterSpacing) / 2 + extra.x
+    const halfH = lineHeight * tag.split('\n').length / 2 + extra.y
+
+    let x = 0
+    let y = 0
+    if (horizontal === 'left') x = halfW - canvasWidth / 2
+    else if (horizontal === 'right') x = canvasWidth / 2 - halfW
+    if (vertical === 'top') y = halfH - canvasHeight / 2
+    else if (vertical === 'bottom') y = canvasHeight / 2 - halfH
+
+    params.options.x = Math.round(clampNumber(x, -MAX_OFFSET, MAX_OFFSET, 0))
+    params.options.y = Math.round(clampNumber(y, -MAX_OFFSET, MAX_OFFSET, 0))
+    updatePreview()
+  }
+
   const previewScaleStyle = computed(() => ({
     transform: `scale(${previewScale.value})`,
     transformOrigin: 'top left'
@@ -325,7 +368,8 @@ export function usePreviewStage(params: PreviewStageParams) {
     onStageWheel,
     toggleCycle,
     stepPreview,
-    autoFitWidth
+    autoFitWidth,
+    alignText
   }
 }
 

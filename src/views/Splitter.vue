@@ -2,7 +2,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import TextPanel from '@/components/splitter/TextPanel.vue'
 import InspectorPanel from '@/components/splitter/InspectorPanel.vue'
+import PanelTabs from '@/components/splitter/PanelTabs.vue'
 import PreviewStage from '@/components/splitter/PreviewStage.vue'
+import {
+  INSPECTOR_TABS,
+  INSPECTOR_TAB_STORAGE_KEY,
+  type InspectorTab
+} from '@/components/splitter/inspectorTabs'
 import { useI18n } from '@/i18n'
 import { showToast } from '@/composables/useToast'
 import { loadWorkspace, useWorkspacePersistence } from '@/composables/useWorkspace'
@@ -92,12 +98,13 @@ const persistence = useWorkspacePersistence(() => ({
   tags: tags.tagTexts.value,
   options: { ...image.options },
   customCss: style.customFontStyle.value,
+  effects: style.effects.value,
   underline: style.underline.value,
   strikethrough: style.strikethrough.value
 }))
 
 watch(
-  [tags.items, image.options, style.customFontStyle, style.underline, style.strikethrough],
+  [tags.items, image.options, style.customFontStyle, style.effects, style.underline, style.strikethrough],
   persistence.schedule,
   { deep: true }
 )
@@ -109,13 +116,155 @@ const { saving, exportText } = exporter
 const { previewRootStyle, previewTextStyle } = style
 
 const isCompact = useMediaQuery('(max-width: 1279px)')
-const sideTab = ref<'text' | 'inspector'>('text')
 const sideLeft = ref<HTMLElement | null>(null)
 
-function switchSideTab(tab: 'text' | 'inspector') {
-  sideTab.value = tab
-  // 切换文本/选项时回到顶部，避免沿用上一个面板的滚动位置
+const MIN_INSPECTOR_WIDTH = 300
+const MAX_INSPECTOR_WIDTH = 520
+const DEFAULT_INSPECTOR_WIDTH = 340
+const INSPECTOR_WIDTH_KEY = 'fontgen.inspectorWidth.v1'
+
+function clampInspectorWidth(value: number) {
+  return Math.min(MAX_INSPECTOR_WIDTH, Math.max(MIN_INSPECTOR_WIDTH, Math.round(value)))
+}
+
+function loadInspectorWidth() {
+  try {
+    const raw = localStorage.getItem(INSPECTOR_WIDTH_KEY)
+    if (raw !== null) {
+      const saved = Number(raw)
+      if (Number.isFinite(saved)) return clampInspectorWidth(saved)
+    }
+  } catch {
+    /* 忽略存储不可用 */
+  }
+  return DEFAULT_INSPECTOR_WIDTH
+}
+
+const inspectorWidth = ref(loadInspectorWidth())
+let resizingInspector = false
+let resizeStartX = 0
+let resizeStartWidth = 0
+
+function saveInspectorWidth() {
+  try {
+    localStorage.setItem(INSPECTOR_WIDTH_KEY, String(inspectorWidth.value))
+  } catch {
+    /* 忽略存储配额或隐私模式错误 */
+  }
+}
+
+function startInspectorResize(e: PointerEvent) {
+  if (e.button !== 0 || !e.isPrimary) return
+  resizingInspector = true
+  resizeStartX = e.clientX
+  resizeStartWidth = inspectorWidth.value
+  try {
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  } catch {
+    /* 合成事件或指针已释放时忽略 */
+  }
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function onInspectorResize(e: PointerEvent) {
+  if (!resizingInspector) return
+  const next = resizeStartWidth - (e.clientX - resizeStartX)
+  inspectorWidth.value = clampInspectorWidth(next)
+}
+
+function endInspectorResize(e: PointerEvent) {
+  if (!resizingInspector) return
+  resizingInspector = false
+  const target = e.currentTarget as HTMLElement | null
+  if (target?.hasPointerCapture?.(e.pointerId)) {
+    target.releasePointerCapture(e.pointerId)
+  }
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  saveInspectorWidth()
+}
+
+function resetInspectorWidth() {
+  inspectorWidth.value = DEFAULT_INSPECTOR_WIDTH
+  saveInspectorWidth()
+}
+
+function onInspectorResizeKey(e: KeyboardEvent) {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  e.preventDefault()
+  const step = e.shiftKey ? 40 : 10
+  inspectorWidth.value = clampInspectorWidth(
+    inspectorWidth.value + (e.key === 'ArrowLeft' ? step : -step)
+  )
+  saveInspectorWidth()
+}
+
+function loadInspectorTab(): InspectorTab {
+  try {
+    const saved = localStorage.getItem(INSPECTOR_TAB_STORAGE_KEY)
+    if (saved === 'font' || saved === 'appearance' || saved === 'canvas') return saved
+  } catch {
+    /* 忽略存储不可用 */
+  }
+  return 'font'
+}
+
+const SIDE_TAB_STORAGE_KEY = 'fontgen.sideTab.v1'
+
+function loadSideTab(): string {
+  try {
+    const saved = localStorage.getItem(SIDE_TAB_STORAGE_KEY)
+    if (saved === 'text' || saved === 'font' || saved === 'appearance' || saved === 'canvas') {
+      return saved
+    }
+  } catch {
+    /* 忽略存储不可用 */
+  }
+  return 'text'
+}
+
+const sideTab = ref<string>(loadSideTab())
+const inspectorTab = ref<InspectorTab>(
+  sideTab.value === 'font' || sideTab.value === 'appearance' || sideTab.value === 'canvas'
+    ? sideTab.value
+    : loadInspectorTab()
+)
+
+watch(inspectorTab, value => {
+  // 宽屏切换检查器标签时，同步窄屏的「文本/字体/外观/画布」状态
+  sideTab.value = value
+  try {
+    localStorage.setItem(INSPECTOR_TAB_STORAGE_KEY, value)
+  } catch {
+    /* 忽略存储配额或隐私模式错误 */
+  }
+})
+
+watch(sideTab, value => {
+  try {
+    localStorage.setItem(SIDE_TAB_STORAGE_KEY, value)
+  } catch {
+    /* 忽略存储配额或隐私模式错误 */
+  }
+})
+
+const sideTabs = computed(() => [
+  { key: 'text', label: t('splitter.tabText') },
+  ...INSPECTOR_TABS.map(tab => ({ key: tab.key, label: t(tab.labelKey) }))
+])
+
+function switchSideTab(value: string) {
+  sideTab.value = value
+  if (value === 'font' || value === 'appearance' || value === 'canvas') {
+    inspectorTab.value = value
+  }
+  // 切换面板时回到顶部，避免沿用上一个面板的滚动位置
   nextTick(() => sideLeft.value?.scrollTo({ top: 0 }))
+}
+
+function setInspectorTab(value: InspectorTab) {
+  inspectorTab.value = value
 }
 
 function onDocumentKeydown(e: KeyboardEvent) {
@@ -154,37 +303,57 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onDocumentKeydown)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
 })
 </script>
 <template>
-  <section class="workbench" :class="{ 'is-exporting': saving }" :aria-busy="saving">
+  <section
+    class="workbench"
+    :class="{ 'is-exporting': saving }"
+    :style="{ '--inspector-width': `${inspectorWidth}px` }"
+    :aria-busy="saving"
+  >
     <div ref="sideLeft" class="side-left">
-      <div v-if="isCompact" class="side-tabs" role="tablist">
-        <button
-          class="side-tab"
-          role="tab"
-          :aria-selected="sideTab === 'text'"
-          :class="{ active: sideTab === 'text' }"
-          @click="switchSideTab('text')"
-        >
-          {{ t('splitter.tabText') }}
-        </button>
-        <button
-          class="side-tab"
-          role="tab"
-          :aria-selected="sideTab === 'inspector'"
-          :class="{ active: sideTab === 'inspector' }"
-          @click="switchSideTab('inspector')"
-        >
-          {{ t('splitter.tabOptions') }}
-        </button>
+      <div v-if="isCompact" class="side-tabs">
+        <PanelTabs
+          :model-value="sideTab"
+          :items="sideTabs"
+          :aria-label="t('splitter.tabOptions')"
+          @update:model-value="switchSideTab"
+        />
       </div>
 
       <TextPanel v-show="!isCompact || sideTab === 'text'" />
-      <InspectorPanel v-show="!isCompact || sideTab === 'inspector'" />
+      <InspectorPanel
+        v-show="!isCompact || sideTab !== 'text'"
+        :active-tab="inspectorTab"
+        :embedded="isCompact"
+        @update:active-tab="setInspectorTab"
+      />
     </div>
 
     <PreviewStage />
+
+    <div
+      v-if="!isCompact"
+      class="inspector-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('splitter.resizeInspector')"
+      :title="t('splitter.resizeInspector')"
+      :aria-valuenow="inspectorWidth"
+      :aria-valuemin="MIN_INSPECTOR_WIDTH"
+      :aria-valuemax="MAX_INSPECTOR_WIDTH"
+      tabindex="0"
+      @pointerdown="startInspectorResize"
+      @pointermove="onInspectorResize"
+      @pointerup="endInspectorResize"
+      @pointercancel="endInspectorResize"
+      @lostpointercapture="endInspectorResize"
+      @dblclick="resetInspectorWidth"
+      @keydown="onInspectorResizeKey"
+    ></div>
 
     <!-- 隐藏导出节点 -->
     <div class="export-holder">
@@ -200,8 +369,8 @@ onUnmounted(() => {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 340px;
-  grid-template-areas: 'text stage inspector';
+  grid-template-columns: 300px minmax(0, 1fr) 6px var(--inspector-width, 340px);
+  grid-template-areas: 'text stage resizer inspector';
   overflow: hidden;
   background: var(--bg);
 }
@@ -227,10 +396,36 @@ onUnmounted(() => {
 
 .pane-inspector {
   grid-area: inspector;
-  padding: 16px;
-  overflow-y: auto;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
+}
+
+.inspector-resizer {
+  grid-area: resizer;
+  position: relative;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--bg);
+}
+
+.inspector-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--border);
+  transform: translateX(-50%);
+}
+
+.inspector-resizer:hover::after,
+.inspector-resizer:focus-visible::after {
+  width: 3px;
+  background: var(--accent);
+}
+
+.inspector-resizer:focus-visible {
+  outline: none;
 }
 
 .pane-stage {
@@ -242,36 +437,15 @@ onUnmounted(() => {
   background: var(--bg);
 }
 
+/* 窄布局下只有一层面板标签；宽布局由 InspectorPanel 自己渲染标签 */
 .side-tabs {
   position: sticky;
   top: 0;
   z-index: 5;
-  display: flex;
-  gap: 4px;
+  flex: none;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-}
-
-.side-tab {
-  flex: 1;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.side-tab:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.side-tab.active {
-  background: var(--accent);
-  color: var(--accent-contrast);
 }
 
 /* 导出期间冻结渲染相关控件：字体切换会移除 @font-face，样式改动会影响后续图片 */
@@ -293,26 +467,20 @@ onUnmounted(() => {
     min-height: 0;
     overflow-y: auto;
     border-right: 1px solid var(--border);
+    background: var(--surface);
   }
 
   .side-left > .pane {
     flex: none;
   }
 
-  .pane-text,
-  .pane-inspector {
+  .pane-text {
     overflow: visible;
     border: none;
   }
 
   .pane-stage {
     grid-area: stage;
-  }
-
-  /* 窄布局下让检查器 tab 固定在「文本 / 选项」下面，而不是被吸到滚动区外 */
-  .side-left :deep(.inspector-tabs) {
-    top: 48px;
-    margin-top: 0;
   }
 }
 

@@ -1,7 +1,8 @@
 import { onUnmounted } from 'vue'
+import type { TextEffect } from '@/lib/effects'
 
-const WORKSPACE_KEY = 'splitter.workspace.v2'
-const LEGACY_WORKSPACE_KEY = 'splitter.workspace.v1'
+const WORKSPACE_KEY = 'splitter.workspace.v3'
+const LEGACY_WORKSPACE_KEYS = ['splitter.workspace.v2', 'splitter.workspace.v1']
 const PERSIST_DELAY = 300
 
 export interface StoredWorkspace {
@@ -9,6 +10,7 @@ export interface StoredWorkspace {
   tags?: unknown
   options?: Record<string, unknown>
   customCss?: unknown
+  effects?: unknown
   underline?: unknown
   strikethrough?: unknown
 }
@@ -17,6 +19,7 @@ export interface WorkspaceSnapshot {
   tags: string[]
   options: Record<string, unknown>
   customCss: string
+  effects: TextEffect[]
   underline: boolean
   strikethrough: boolean
 }
@@ -33,9 +36,12 @@ function parseStoredWorkspace(raw: string | null): StoredWorkspace | null {
 
 export function loadWorkspace(): StoredWorkspace | null {
   try {
-    // v2 优先；首次升级时读取 v1 并迁移，写入仍走 v2
-    return parseStoredWorkspace(localStorage.getItem(WORKSPACE_KEY))
-      ?? parseStoredWorkspace(localStorage.getItem(LEGACY_WORKSPACE_KEY))
+    // v3 优先；升级时依次回退读取旧版本，写入统一走 v3
+    for (const key of [WORKSPACE_KEY, ...LEGACY_WORKSPACE_KEYS]) {
+      const stored = parseStoredWorkspace(localStorage.getItem(key))
+      if (stored) return stored
+    }
+    return null
   } catch {
     return null
   }
@@ -47,7 +53,7 @@ export function useWorkspacePersistence(buildSnapshot: () => WorkspaceSnapshot) 
   function save() {
     try {
       localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
-        version: 2,
+        version: 3,
         ...buildSnapshot()
       }))
     } catch {
