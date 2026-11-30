@@ -1,9 +1,8 @@
-import type { MessageRecord } from '../types'
-
-const messages: MessageRecord = {
+const messages = {
     'app.title': '字体生成工具',
     'titlebar.settings': '设置',
     'titlebar.toggleTheme': '切换主题',
+    'titlebar.toggleThemeHint': '切换浅色 / 深色；会取消“跟随系统”，可在设置中恢复',
     'titlebar.minimize': '最小化',
     'titlebar.restore': '还原',
     'titlebar.maximize': '最大化',
@@ -79,8 +78,11 @@ const messages: MessageRecord = {
     'splitter.splitWord': '按单词拆分',
     'splitter.splitLine': '按行拆分',
     'splitter.noText': '暂无文本，请添加。',
-    'splitter.hint.tags': '{count} 个文本 · 点击选中（Ctrl 多选 / Shift 连选）· 单击已选中项编辑 · Delete 删除 · 拖拽排序',
+    'splitter.hint.tags': '{count} 个文本 · 点击选中（Ctrl 多选 / Shift 连选）· 双击已选中项编辑 · Delete 删除 · 拖拽排序',
     'splitter.hint.empty': '提示：Ctrl+Enter 添加，Alt+1/2/3 快捷拆分，Ctrl+Z 撤销',
+    'splitter.hint.editing': '正在编辑：Enter 保存 · Esc 取消 · 清空内容后保存会删除该项',
+    'splitter.splitHint': '拆分当前文本（{shortcut}）',
+    'splitter.loadSample': '载入示例文本',
     'common.undo': '撤销',
     'common.redo': '重做',
     'common.confirm': '确定',
@@ -100,6 +102,8 @@ const messages: MessageRecord = {
     'splitter.playCycle': '开始轮播',
     'splitter.systemFonts': '系统字体',
     'splitter.searchFonts': '搜索字体…',
+    'splitter.clearSearch': '清除搜索',
+    'splitter.noSystemFonts': '没有找到可用的系统字体',
     'splitter.defaultFont': '系统默认 (sans-serif)',
     'splitter.loading': '加载中…',
     'splitter.options': '选项',
@@ -286,7 +290,8 @@ const messages: MessageRecord = {
     'splitter.copyImage': '复制当前图片',
     'splitter.moreSaveOptions': '更多保存方式',
     'splitter.zoomFit': '适应',
-    'splitter.zoomActual': '100%',
+    'splitter.zoomActual': '实际大小 100%',
+    'splitter.zoomActualShort': '1:1',
     'splitter.tabText': '文本',
     'splitter.tabOptions': '选项',
     'splitter.inspector.font': '字体',
@@ -317,10 +322,13 @@ const messages: MessageRecord = {
     'splitter.swapDimensions': '交换宽高',
     'splitter.canvasPreset': '尺寸预设',
     'splitter.fitTextWidth': '适应文字宽度',
+    'splitter.fitFont': '适应文字',
+    'splitter.fitFontHint': '按画布和当前文本自动调整字号，让所有文本都放得下',
     'splitter.center': '居中',
     'splitter.align': '对齐',
     'splitter.alignCustom': '自定义',
-    'splitter.dragTextHint': '拖动文字调整位置，双击回到画布中心',
+    'splitter.dragTextHint': '拖动文字调整位置（对所有文本生效），双击回到画布中心',
+    'splitter.globalOffsetHint': 'X / Y 偏移和拖动文字会对所有文本生效。',
     'splitter.alignTopLeft': '左上对齐',
     'splitter.alignTop': '顶部对齐',
     'splitter.alignTopRight': '右上对齐',
@@ -353,15 +361,18 @@ const messages: MessageRecord = {
     'splitter.nextPreview': '下一个文本',
     'splitter.emptyPreview': '输入文字并添加后，这里会显示预览',
     'splitter.selectedCount': '已选 {count} 项',
+    'splitter.tagOverflow': '超出画布',
     'splitter.deleteSelected': '删除',
     'splitter.clearSelection': '取消选择',
     'splitter.editTag': '编辑文本',
+    'splitter.editTagHint': '双击编辑',
     'splitter.noFonts': '没有匹配的字体',
     'splitter.fontSpecimen': '永 Aa 123',
     'splitter.exportScopeAll': '全部',
     'splitter.exportScopeSelected': '选中 ({count})',
     'splitter.exportSummary': '将导出 {count} 张 · {format} · {width}×{height}',
     'splitter.exportSelected': '仅导出选中的 {count} 项',
+    'splitter.exportSelectedShort': '导出选中',
     'splitter.exportingProgress': '正在生成 {done}/{total}…',
     'splitter.zipPacking': '正在压缩…',
     'splitter.cancelExport': '取消导出',
@@ -416,6 +427,8 @@ const messages: MessageRecord = {
     'status.copied': '已复制到剪贴板',
     'status.copyFailed': '复制失败',
     'status.warningTruncated': '{count} 个文本超出画布范围（点击查看）',
+    'status.confirmLargeSplit': '确认拆分大量文本？',
+    'status.confirmLargeSplitDesc': '本次将新增 {count} 项，可能占用较多内存并拉长导出时间，确定继续吗？',
     'status.confirmClear': '确定要清空所有文本吗？',
     'status.confirmClearDesc': '将清空全部 {count} 个文本，清空后可以通过撤销恢复。',
     'status.exportCanceled': '已取消，已保存 {count} 张',
@@ -424,6 +437,8 @@ const messages: MessageRecord = {
     'colorPicker.alpha': '透明度',
     'colorPicker.hex': 'HEX 色值',
     'colorPicker.pickScreen': '从屏幕取色'
-}
+} as const
+
+export type MessageKey = keyof typeof messages
 
 export default messages

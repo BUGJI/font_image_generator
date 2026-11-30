@@ -13,6 +13,7 @@ const api: ElectronAPI = {
   toggleMaximizeWindow: () => ipcRenderer.send('window:toggle-maximize'),
   closeWindow: () => ipcRenderer.send('window:close'),
   setWindowMemoryEnabled: enabled => ipcRenderer.send('window:set-memory-enabled', enabled),
+  setExportProgress: (value, mode) => ipcRenderer.send('app:export-progress', value, mode),
   onMaximizedChange: callback => {
     const listener = (_e: IpcRendererEvent, maximized: boolean) => callback(maximized)
     ipcRenderer.on('window:maximized-changed', listener)

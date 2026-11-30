@@ -1,6 +1,12 @@
 import { reactive } from 'vue'
+import { clampNumber } from '@/lib/validate'
+
+export { clampNumber }
 
 export const DEFAULT_CANVAS = 512
+export const DEFAULT_SCALE = 0.2
+export const DEFAULT_TEXT_COLOR = '#222222ff'
+export const DEFAULT_BG_COLOR = '#ffffffff'
 export const MIN_CANVAS = 16
 export const MAX_CANVAS = 8192
 export const MAX_OFFSET = 4096
@@ -32,15 +38,9 @@ export function clampDimension(value: unknown, fallback = DEFAULT_CANVAS) {
   return Math.min(MAX_CANVAS, Math.max(MIN_CANVAS, n))
 }
 
-export function clampNumber(value: unknown, min: number, max: number, fallback: number) {
+export function clampScale(value: unknown, fallback = 1) {
   const n = Number(value)
-  if (!Number.isFinite(n)) return fallback
-  return Math.min(max, Math.max(min, n))
-}
-
-export function clampScale(value: unknown) {
-  const n = Number(value)
-  if (!Number.isFinite(n) || n <= 0) return 1
+  if (!Number.isFinite(n) || n <= 0) return fallback
   return Math.min(2, Math.max(0.05, n))
 }
 
@@ -58,11 +58,11 @@ export function useImageOptions(
   const options = reactive<ImageOptions>({
     width: DEFAULT_CANVAS,
     height: DEFAULT_CANVAS,
-    textColor: '#ffffffff',
-    bgColor: '#00000000',
-    scale: 1,
+    textColor: DEFAULT_TEXT_COLOR,
+    bgColor: DEFAULT_BG_COLOR,
+    scale: DEFAULT_SCALE,
     fontSizeMode: 'scale',
-    fontSize: Math.round(DEFAULT_CANVAS * 0.8),
+    fontSize: Math.round(DEFAULT_CANVAS * 0.8 * DEFAULT_SCALE),
     letterSpacing: 0,
     lineHeight: 1.2,
     x: 0,
@@ -73,9 +73,12 @@ export function useImageOptions(
   if (saved && typeof saved === 'object') {
     options.width = clampDimension(saved.width)
     options.height = clampDimension(saved.height)
-    options.scale = clampScale(saved.scale)
+    options.scale = clampScale(saved.scale, DEFAULT_SCALE)
     options.fontSizeMode = saved.fontSizeMode === 'fixed' ? 'fixed' : 'scale'
-    options.fontSize = clampFontSize(saved.fontSize, Math.round(options.height * 0.8))
+    options.fontSize = clampFontSize(
+      saved.fontSize,
+      Math.round(options.height * 0.8 * options.scale)
+    )
     options.letterSpacing = Math.round(clampNumber(saved.letterSpacing, -100, 100, 0))
     options.lineHeight = clampNumber(saved.lineHeight, 0.2, 2.2, 1.2)
     options.x = Math.round(clampNumber(saved.x, -MAX_OFFSET, MAX_OFFSET, 0))

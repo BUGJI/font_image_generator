@@ -27,7 +27,7 @@ const {
   customFontSize,
   customCssConflicts
 } = style
-const { updatePreview } = preview
+const { updatePreview, fitTextScale } = preview
 
 const fontPropertyKeys = [
   'font-family',
@@ -167,7 +167,12 @@ function resetTypography() {
           :title="t('splitter.resetTypography')"
           :aria-label="t('splitter.resetTypography')"
           @click="resetTypography"
-        >↺</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 3.5v4h4"></path>
+            <path d="M4.6 7.5a4.5 4.5 0 1 1 .1 3.2"></path>
+          </svg>
+        </button>
       </template>
 
       <div class="form-stack">
@@ -201,12 +206,20 @@ function resetTypography() {
             @update:model-value="updatePreview"
           />
 
-          <p v-if="options.fontSizeMode === 'scale'" class="size-readout">
-            {{ t('splitter.fontSizeActual', { size: Math.round(fontSize) }) }}
-          </p>
-          <p v-else class="size-readout">
-            {{ t('splitter.fontSizeFixedHint') }}
-          </p>
+          <div class="size-readout-row">
+            <p v-if="options.fontSizeMode === 'scale'" class="size-readout">
+              {{ t('splitter.fontSizeActual', { size: Math.round(fontSize) }) }}
+            </p>
+            <p v-else class="size-readout">
+              {{ t('splitter.fontSizeFixedHint') }}
+            </p>
+            <button
+              type="button"
+              class="fit-text"
+              :title="t('splitter.fitFontHint')"
+              @click="fitTextScale"
+            >{{ t('splitter.fitFont') }}</button>
+          </div>
         </template>
 
         <p v-else class="size-readout">
@@ -266,30 +279,35 @@ function resetTypography() {
   gap: 12px;
 }
 
-.size-readout {
+.size-readout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: -6px;
+}
+
+.size-readout {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-.section-reset {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
+.fit-text {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--muted);
-  font-size: 0.9rem;
-  line-height: 1;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
-.section-reset:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
+.fit-text:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .font-btn {

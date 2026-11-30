@@ -4,15 +4,17 @@ import ExportBar from '@/components/ExportBar.vue'
 import LetterText from './LetterText.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
 import { isLetterEffectActive } from '@/lib/letterEffects'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
+const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const { image, style, tags, preview, exporter, exportCount } = useSplitterContext()
 
 const { options, getCanvasWidth, getCanvasHeight } = image
-const { previewRootStyle, previewTextStyle, letterEffect } = style
+const { previewRootStyle, previewTextStyle, letterEffect, fontSizeFromCss } = style
 const { items, selectedIndices, currentCharIndex, exportScope } = tags
 
 const {
@@ -28,6 +30,8 @@ const {
   previewScaleStyle,
   frameStyle,
   onWarningClick,
+  fitTextScale,
+  pauseAutoplayTemporarily,
   zoomIn,
   zoomOut,
   zoomFit,
@@ -57,6 +61,7 @@ let phaseLast = 0
 
 const animatingLetters = computed(() => (
   items.value.length > 0
+  && !reduceMotion.value
   && isLetterEffectActive(letterEffect.value)
   && letterEffect.value.animate
   && (letterEffect.value.motion === 'wave' || letterEffect.value.colorMode === 'rainbow')
@@ -122,6 +127,7 @@ let dragStartOffsetY = 0
 
 function onTextPointerDown(e: PointerEvent) {
   if (saving.value || e.button !== 0 || !e.isPrimary || !previewText.value) return
+  pauseAutoplayTemporarily()
   dragPointerId = e.pointerId
   dragStartX = e.clientX
   dragStartY = e.clientY
@@ -185,14 +191,22 @@ function resetTextPosition() {
             :title="t('splitter.prevPreview')"
             :aria-label="t('splitter.prevPreview')"
             @click="stepPreview(-1)"
-          >&#8249;</button>
+          >
+            <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6.2 2 3.2 5l3 3"></path>
+            </svg>
+          </button>
           <span class="preview-position">{{ positionLabel }}</span>
           <button
             class="zoom-btn"
             :title="t('splitter.nextPreview')"
             :aria-label="t('splitter.nextPreview')"
             @click="stepPreview(1)"
-          >&#8250;</button>
+          >
+            <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.8 2l3 3-3 3"></path>
+            </svg>
+          </button>
         </div>
         <div class="zoom-controls" :title="t('splitter.zoomHint')">
           <button
@@ -214,24 +228,34 @@ function resetTextPosition() {
             :title="t('splitter.zoomOut')"
             :aria-label="t('splitter.zoomOut')"
             @click="zoomOut"
-          >−</button>
-          <button
-            class="zoom-value"
-            :class="{ active: zoomMode === 'actual' }"
-            :title="t('splitter.zoomActual')"
-            @click="zoomActual"
           >
-            {{ Math.round(previewScale * 100) }}%
+            <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="2.2" y1="5" x2="7.8" y2="5"></line>
+            </svg>
           </button>
+          <span class="zoom-value" :class="{ active: zoomMode === 'actual' }">
+            {{ Math.round(previewScale * 100) }}%
+          </span>
           <button
             class="zoom-btn"
             :title="t('splitter.zoomIn')"
             :aria-label="t('splitter.zoomIn')"
             @click="zoomIn"
-          >+</button>
+          >
+            <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <line x1="2.2" y1="5" x2="7.8" y2="5"></line>
+              <line x1="5" y1="2.2" x2="5" y2="7.8"></line>
+            </svg>
+          </button>
           <button class="btn small" :class="{ active: zoomMode === 'fit' }" @click="zoomFit">
             {{ t('splitter.zoomFit') }}
           </button>
+          <button
+            class="btn small"
+            :class="{ active: zoomMode === 'actual' }"
+            :title="t('splitter.zoomActual')"
+            @click="zoomActual"
+          >{{ t('splitter.zoomActualShort') }}</button>
         </div>
       </div>
     </div>
@@ -269,12 +293,20 @@ function resetTextPosition() {
       </span>
     </div>
 
-    <button
-      v-if="warningVisible"
-      type="button"
-      class="warning-badge"
-      @click="onWarningClick"
-    >{{ warningText }}</button>
+    <div v-if="warningVisible" class="warning-group">
+      <button
+        type="button"
+        class="warning-badge"
+        @click="onWarningClick"
+      >{{ warningText }}</button>
+      <button
+        v-if="!fontSizeFromCss"
+        type="button"
+        class="warning-fix"
+        :title="t('splitter.fitFontHint')"
+        @click="fitTextScale"
+      >{{ t('splitter.fitFont') }}</button>
+    </div>
     <p v-if="items.length > 1" class="stage-hint">
       {{ playing
         ? t('splitter.previewCycle', { seconds: previewInterval })
@@ -326,7 +358,7 @@ function resetTextPosition() {
 .filename {
   margin-left: 6px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 400;
 }
 
@@ -347,7 +379,7 @@ function resetTextPosition() {
   min-width: 46px;
   text-align: center;
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -359,6 +391,9 @@ function resetTextPosition() {
 }
 
 .zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 26px;
   height: 26px;
   padding: 0;
@@ -377,22 +412,16 @@ function resetTextPosition() {
 }
 
 .zoom-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 46px;
   height: 26px;
   padding: 0 2px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
   text-align: center;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.zoom-value:hover {
-  background: var(--surface-2);
-  color: var(--text);
 }
 
 .zoom-value.active {
@@ -460,7 +489,7 @@ function resetTextPosition() {
   flex: none;
   padding: 6px 12px 8px;
   text-align: center;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: var(--muted);
   background: var(--surface);
 }
@@ -496,26 +525,55 @@ function resetTextPosition() {
   pointer-events: none;
 }
 
-.warning-badge {
+.warning-group {
   position: absolute;
   z-index: 5;
   top: 58px;
   left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
   transform: translateX(-50%);
+}
+
+.warning-badge {
+  min-width: 0;
   padding: 4px 12px;
   border: none;
   border-radius: 999px;
   background: var(--danger);
   color: var(--danger-contrast);
   font-family: inherit;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-shadow: var(--shadow-sm);
 }
 
 .warning-badge:hover {
   filter: brightness(1.05);
+}
+
+.warning-fix {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--danger);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.warning-fix:hover {
+  background: var(--danger);
+  color: var(--danger-contrast);
 }
 
 @media (max-width: 899px) {
@@ -525,10 +583,6 @@ function resetTextPosition() {
   }
 
   .filename {
-    display: none;
-  }
-
-  .preview-nav {
     display: none;
   }
 

@@ -1,8 +1,8 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { join, resolve } from 'node:path'
-import { readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { access, writeFile } from 'node:fs/promises'
 import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
+import { loadWindowState, saveWindowState, setWindowMemoryEnabled } from './windowState'
 import { sanitizeFileName } from '../../shared/filename'
 import type { FileConflictMode } from '../shared/ipc'
 
@@ -16,74 +16,8 @@ function appAssetPath(file: string) {
 }
 
 let mainWindow: BrowserWindow | null = null
-let windowMemoryEnabled = false
 let allowedFontPaths = new Set<string>()
 const allowedSaveDirs = new Set<string>()
-
-interface WindowState {
-  width: number
-  height: number
-  maximized: boolean
-  fullscreen: boolean
-  enabled: boolean
-}
-
-function windowStatePath() {
-  return join(app.getPath('userData'), 'window-state.json')
-}
-
-function sanitizeWindowState(value: unknown): WindowState | null {
-  if (!value || typeof value !== 'object') return null
-  const record = value as Record<string, unknown>
-  const width = Math.round(Number(record.width))
-  const height = Math.round(Number(record.height))
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return null
-  return {
-    width: Math.min(10000, Math.max(640, width)),
-    height: Math.min(10000, Math.max(600, height)),
-    maximized: record.maximized === true,
-    fullscreen: record.fullscreen === true,
-    // 旧版本的状态文件没有 enabled 字段，当时只有开关打开才会写入，视为开启
-    enabled: record.enabled !== false
-  }
-}
-
-function loadWindowState(): WindowState | null {
-  try {
-    const state = sanitizeWindowState(JSON.parse(readFileSync(windowStatePath(), 'utf8')))
-    windowMemoryEnabled = state?.enabled === true
-    return windowMemoryEnabled ? state : null
-  } catch {
-    return null
-  }
-}
-
-function saveWindowState() {
-  if (!windowMemoryEnabled || !mainWindow) return
-  const state: WindowState = {
-    width: mainWindow.getBounds().width,
-    height: mainWindow.getBounds().height,
-    maximized: mainWindow.isMaximized(),
-    fullscreen: mainWindow.isFullScreen(),
-    enabled: true
-  }
-  const target = windowStatePath()
-  try {
-    // 先写临时文件再重命名，避免应用退出时留下半截 JSON
-    writeFileSync(`${target}.tmp`, JSON.stringify(state))
-    renameSync(`${target}.tmp`, target)
-  } catch {
-    /* ignore */
-  }
-}
-
-function clearWindowState() {
-  try {
-    rmSync(windowStatePath(), { force: true })
-  } catch {
-    /* ignore */
-  }
-}
 
 function dirKey(dir: string) {
   const normalized = resolve(dir)
@@ -124,8 +58,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: saved?.width ?? 1200,
     height: saved?.height ?? 800,
-    minWidth: 640,
-    minHeight: 600,
+    minWidth: 900,
+    minHeight: 640,
     show: false,
     frame: false,
     icon: appAssetPath('icon.png'),
@@ -152,15 +86,15 @@ function createWindow() {
 
   mainWindow.on('maximize', () => {
     mainWindow?.webContents.send('window:maximized-changed', true)
-    saveWindowState()
+    saveWindowState(mainWindow)
   })
   mainWindow.on('unmaximize', () => {
     mainWindow?.webContents.send('window:maximized-changed', false)
-    saveWindowState()
+    saveWindowState(mainWindow)
   })
-  mainWindow.on('enter-full-screen', saveWindowState)
-  mainWindow.on('leave-full-screen', saveWindowState)
-  mainWindow.on('close', saveWindowState)
+  mainWindow.on('enter-full-screen', () => saveWindowState(mainWindow))
+  mainWindow.on('leave-full-screen', () => saveWindowState(mainWindow))
+  mainWindow.on('close', () => saveWindowState(mainWindow))
   mainWindow.on('closed', () => {
     mainWindow = null
   })
@@ -226,9 +160,7 @@ ipcMain.on('window:close', () => {
 })
 
 ipcMain.on('window:set-memory-enabled', (_event, enabled: boolean) => {
-  windowMemoryEnabled = !!enabled
-  if (windowMemoryEnabled) saveWindowState()
-  else clearWindowState()
+  setWindowMemoryEnabled(enabled, mainWindow)
 })
 
 ipcMain.handle('fonts:list', async (_event, preferredLocale?: string) => {
@@ -321,4 +253,15 @@ ipcMain.handle('app:getInfo', () => {
 
 ipcMain.on('app:open-devtools', () => {
   mainWindow?.webContents.openDevTools({ mode: 'detach' })
+})
+
+ipcMain.on('app:export-progress', (_event, value: number, mode?: string) => {
+  if (!mainWindow) return
+  if (typeof value !== 'number' || value < 0) {
+    mainWindow.setProgressBar(-1)
+    return
+  }
+  mainWindow.setProgressBar(Math.min(1, Math.max(0, value)), {
+    mode: mode === 'indeterminate' ? 'indeterminate' : 'normal'
+  })
 })

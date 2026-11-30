@@ -11,6 +11,9 @@ import {
 } from '@/lib/split'
 
 const HISTORY_LIMIT = 50
+const LARGE_SPLIT_THRESHOLD = 200
+// 首次使用时可一键载入的示例，长度控制在默认画布里不会溢出
+const SAMPLE_TEXTS = ['Hello', '字体生成', 'OpenCode', 'Aa Bb', '设计 26']
 let tagIdSeq = 0
 
 interface SplitterTagsParams {
@@ -140,6 +143,25 @@ export function useSplitterTags(params: SplitterTagsParams) {
     })
   }
 
+  function addSampleTags() {
+    const { newTags } = partitionNewTexts(
+      SAMPLE_TEXTS,
+      tagTexts.value,
+      dedupeMode.value,
+      locale.value
+    )
+    if (newTags.length === 0) {
+      params.notify(t('status.allTextsExist'), { tone: 'error' })
+      return
+    }
+    pushHistory()
+    selectedIndices.clear()
+    lastSelectedIndex = -1
+    items.value.push(...newTags.map(createTag))
+    params.onChange?.()
+    notifyUndo(t('status.splitAddedOnly', { count: newTags.length }))
+  }
+
   function addSplitTag() {
     const val = text.value.trim()
     if (!val) return
@@ -153,7 +175,7 @@ export function useSplitterTags(params: SplitterTagsParams) {
     params.onChange?.()
   }
 
-  function splitBy(mode: SplitMode) {
+  async function splitBy(mode: SplitMode) {
     const raw = text.value
     if (!raw.trim()) return
     splitMode.value = mode
@@ -174,6 +196,15 @@ export function useSplitterTags(params: SplitterTagsParams) {
       // 全部重复时保留输入框内容，避免用户输入被静默清空
       params.notify(t('status.allTextsExist'), { tone: 'error' })
       return
+    }
+    // 长文本按字符拆分可能一次生成数千项，先确认再执行
+    if (newTags.length > LARGE_SPLIT_THRESHOLD) {
+      const confirmed = await confirmAction({
+        title: t('status.confirmLargeSplit'),
+        message: t('status.confirmLargeSplitDesc', { count: newTags.length }),
+        tone: 'primary'
+      })
+      if (!confirmed) return
     }
     pushHistory()
     selectedIndices.clear()
@@ -261,10 +292,7 @@ export function useSplitterTags(params: SplitterTagsParams) {
       const end = Math.max(lastSelectedIndex, index)
       for (let i = start; i <= end; i++) selectedIndices.add(i)
     } else {
-      if (selectedIndices.has(index) && selectedIndices.size === 1) {
-        startEdit(index)
-        return
-      }
+      // 单击只负责选中和切换预览；编辑走双击 / Enter / F2，避免误触
       selectedIndices.clear()
       selectedIndices.add(index)
       lastSelectedIndex = index
@@ -402,6 +430,7 @@ export function useSplitterTags(params: SplitterTagsParams) {
     canUndo,
     canRedo,
     addSplitTag,
+    addSampleTags,
     splitBy,
     handleTextKeydown,
     deleteSelectedTags,

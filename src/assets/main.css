@@ -160,6 +160,34 @@ textarea {
   margin: 10px 0;
 }
 
+/* 检查器分组标题右侧的圆形重置按钮 */
+.section-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.section-reset:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.section-reset:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .control {
   width: 100%;
   padding: 6px 8px;
@@ -195,7 +223,7 @@ input[type='range'] {
 .hint {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   line-height: 1.6;
 }
 

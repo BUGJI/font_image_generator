@@ -1,5 +1,7 @@
-import { ref, watch } from 'vue'
+import { ref, watch, type Ref } from 'vue'
 import { DEFAULT_FILENAME_FORMAT, MAX_TEXT_LEN } from '@/lib/filename'
+import { clampNumber } from '@/lib/validate'
+import { readStorage, writeStorage } from '@/lib/storage'
 import type { DedupeMode, SplitMode } from '@/lib/split'
 import type { FileConflictMode } from '../../electron/shared/ipc'
 
@@ -21,62 +23,35 @@ const FILE_CONFLICT_MODE_KEY = 'fileConflictMode'
 const FILENAME_TEXT_MAX_KEY = 'filenameTextMax'
 const FILENAME_NUMBER_PAD_KEY = 'filenameNumberPad'
 
-function clampNumber(value: unknown, min: number, max: number, fallback: number) {
-  if (value === null || value === undefined || value === '') return fallback
-  const n = Number(value)
-  if (!Number.isFinite(n)) return fallback
-  return Math.min(max, Math.max(min, n))
-}
-
 function loadThemeMode(): ThemeMode {
-  const v = localStorage.getItem(THEME_MODE_KEY)
-  if (v === 'dark' || v === 'light' || v === 'system') return v
+  const value = readStorage(THEME_MODE_KEY)
+  if (value === 'dark' || value === 'light' || value === 'system') return value
   // 旧版的 'last'（以及没有保存模式时）表示上次实际显示的主题，
   // 迁移为明确的浅色/深色，避免升级后外观突然跟随系统。
-  const applied = localStorage.getItem(APPLIED_THEME_KEY)
+  const applied = readStorage(APPLIED_THEME_KEY)
   if (applied === 'dark') return 'dark'
   if (applied === 'light') return 'light'
   return 'system'
 }
 
-function loadFilenameFormat(): string {
-  return localStorage.getItem(FILENAME_FORMAT_KEY) || DEFAULT_FILENAME_FORMAT
+function loadString(key: string, fallback: string) {
+  return readStorage(key) || fallback
 }
 
-function loadWindowMemory(): boolean {
-  return localStorage.getItem(WINDOW_MEMORY_KEY) === '1'
+function loadBoolean(key: string, fallback: boolean) {
+  const value = readStorage(key)
+  if (value === null) return fallback
+  return value === '1'
 }
 
-function loadRememberSaveLocation(): boolean {
-  return localStorage.getItem(REMEMBER_SAVE_LOCATION_KEY) === '1'
+function loadEnum<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  const value = readStorage(key)
+  return allowed.includes(value as T) ? value as T : fallback
 }
 
-function loadLastSaveDir(): string {
-  return localStorage.getItem(LAST_SAVE_DIR_KEY) || ''
-}
-
-function loadPreferAppLangFontNames(): boolean {
-  return localStorage.getItem(PREFER_APP_LANG_FONT_NAMES_KEY) !== '0'
-}
-
-function loadDedupeMode(): DedupeMode {
-  const v = localStorage.getItem(DEDUPE_MODE_KEY)
-  if (v === 'strict' || v === 'ignoreCase' || v === 'none') return v
-  return 'strict'
-}
-
-function loadSplitMode(): SplitMode {
-  const v = localStorage.getItem(SPLIT_MODE_KEY)
-  if (v === 'char' || v === 'word' || v === 'line') return v
-  return 'char'
-}
-
-function loadIgnorePunctuation(): boolean {
-  return localStorage.getItem(IGNORE_PUNCTUATION_KEY) === '1'
-}
-
-function loadPreviewInterval(): number {
-  return clampNumber(localStorage.getItem(PREVIEW_INTERVAL_KEY), 0.5, 10, 1)
+function loadNumber(key: string, min: number, max: number, fallback: number, integer = false) {
+  const value = clampNumber(readStorage(key), min, max, fallback)
+  return integer ? Math.round(value) : value
 }
 
 function defaultPreviewAutoplay(): boolean {
@@ -86,96 +61,75 @@ function defaultPreviewAutoplay(): boolean {
   return true
 }
 
-function loadPreviewAutoplay(): boolean {
-  const stored = localStorage.getItem(PREVIEW_AUTOPLAY_KEY)
-  if (stored === '1' || stored === '0') return stored === '1'
-  return defaultPreviewAutoplay()
+/** 创建会写回 localStorage 的设置项，读写异常统一由 storage helper 兜底 */
+function persistedRef<T>(
+  key: string,
+  initial: T,
+  serialize: (value: T) => string = String
+): Ref<T> {
+  const state = ref(initial) as Ref<T>
+  watch(state, value => writeStorage(key, serialize(value)))
+  return state
 }
 
-function loadFileConflictMode(): FileConflictMode {
-  const v = localStorage.getItem(FILE_CONFLICT_MODE_KEY)
-  if (v === 'rename' || v === 'overwrite' || v === 'skip') return v
-  return 'rename'
-}
-
-function loadFilenameTextMax(): number {
-  return Math.round(clampNumber(localStorage.getItem(FILENAME_TEXT_MAX_KEY), 10, 120, MAX_TEXT_LEN))
-}
-
-function loadFilenameNumberPad(): number {
-  return Math.round(clampNumber(localStorage.getItem(FILENAME_NUMBER_PAD_KEY), 1, 8, 8))
-}
-
-const themeMode = ref<ThemeMode>(loadThemeMode())
-const filenameFormat = ref(loadFilenameFormat())
-const windowMemory = ref(loadWindowMemory())
-const rememberSaveLocation = ref(loadRememberSaveLocation())
-const lastSaveDir = ref(loadLastSaveDir())
-const preferAppLangForFontNames = ref(loadPreferAppLangFontNames())
-const dedupeMode = ref<DedupeMode>(loadDedupeMode())
-const splitMode = ref<SplitMode>(loadSplitMode())
-const ignorePunctuation = ref(loadIgnorePunctuation())
-const previewInterval = ref(loadPreviewInterval())
-const previewAutoplay = ref(loadPreviewAutoplay())
-const fileConflictMode = ref<FileConflictMode>(loadFileConflictMode())
-const filenameTextMax = ref(loadFilenameTextMax())
-const filenameNumberPad = ref(loadFilenameNumberPad())
-
-watch(themeMode, v => {
-  localStorage.setItem(THEME_MODE_KEY, v)
-})
-
-watch(filenameFormat, v => {
-  localStorage.setItem(FILENAME_FORMAT_KEY, v)
-})
-
-watch(windowMemory, v => {
-  localStorage.setItem(WINDOW_MEMORY_KEY, v ? '1' : '0')
-})
-
-watch(rememberSaveLocation, v => {
-  localStorage.setItem(REMEMBER_SAVE_LOCATION_KEY, v ? '1' : '0')
-})
-
-watch(lastSaveDir, v => {
-  localStorage.setItem(LAST_SAVE_DIR_KEY, v)
-})
-
-watch(preferAppLangForFontNames, v => {
-  localStorage.setItem(PREFER_APP_LANG_FONT_NAMES_KEY, v ? '1' : '0')
-})
-
-watch(dedupeMode, v => {
-  localStorage.setItem(DEDUPE_MODE_KEY, v)
-})
-
-watch(splitMode, v => {
-  localStorage.setItem(SPLIT_MODE_KEY, v)
-})
-
-watch(ignorePunctuation, v => {
-  localStorage.setItem(IGNORE_PUNCTUATION_KEY, v ? '1' : '0')
-})
-
-watch(previewInterval, v => {
-  localStorage.setItem(PREVIEW_INTERVAL_KEY, String(v))
-})
-
-watch(previewAutoplay, v => {
-  localStorage.setItem(PREVIEW_AUTOPLAY_KEY, v ? '1' : '0')
-})
-
-watch(fileConflictMode, v => {
-  localStorage.setItem(FILE_CONFLICT_MODE_KEY, v)
-})
-
-watch(filenameTextMax, v => {
-  localStorage.setItem(FILENAME_TEXT_MAX_KEY, String(v))
-})
-
-watch(filenameNumberPad, v => {
-  localStorage.setItem(FILENAME_NUMBER_PAD_KEY, String(v))
-})
+const themeMode = persistedRef<ThemeMode>(THEME_MODE_KEY, loadThemeMode(), value => value)
+const filenameFormat = persistedRef(
+  FILENAME_FORMAT_KEY,
+  loadString(FILENAME_FORMAT_KEY, DEFAULT_FILENAME_FORMAT)
+)
+const windowMemory = persistedRef(
+  WINDOW_MEMORY_KEY,
+  loadBoolean(WINDOW_MEMORY_KEY, false),
+  value => (value ? '1' : '0')
+)
+const rememberSaveLocation = persistedRef(
+  REMEMBER_SAVE_LOCATION_KEY,
+  loadBoolean(REMEMBER_SAVE_LOCATION_KEY, false),
+  value => (value ? '1' : '0')
+)
+const lastSaveDir = persistedRef(LAST_SAVE_DIR_KEY, loadString(LAST_SAVE_DIR_KEY, ''))
+const preferAppLangForFontNames = persistedRef(
+  PREFER_APP_LANG_FONT_NAMES_KEY,
+  loadBoolean(PREFER_APP_LANG_FONT_NAMES_KEY, true),
+  value => (value ? '1' : '0')
+)
+const dedupeMode = persistedRef<DedupeMode>(
+  DEDUPE_MODE_KEY,
+  loadEnum<DedupeMode>(DEDUPE_MODE_KEY, ['strict', 'ignoreCase', 'none'], 'strict'),
+  value => value
+)
+const splitMode = persistedRef<SplitMode>(
+  SPLIT_MODE_KEY,
+  loadEnum<SplitMode>(SPLIT_MODE_KEY, ['char', 'word', 'line'], 'char'),
+  value => value
+)
+const ignorePunctuation = persistedRef(
+  IGNORE_PUNCTUATION_KEY,
+  loadBoolean(IGNORE_PUNCTUATION_KEY, false),
+  value => (value ? '1' : '0')
+)
+const previewInterval = persistedRef(
+  PREVIEW_INTERVAL_KEY,
+  loadNumber(PREVIEW_INTERVAL_KEY, 0.5, 10, 2)
+)
+const previewAutoplay = persistedRef(
+  PREVIEW_AUTOPLAY_KEY,
+  loadBoolean(PREVIEW_AUTOPLAY_KEY, defaultPreviewAutoplay()),
+  value => (value ? '1' : '0')
+)
+const fileConflictMode = persistedRef<FileConflictMode>(
+  FILE_CONFLICT_MODE_KEY,
+  loadEnum<FileConflictMode>(FILE_CONFLICT_MODE_KEY, ['rename', 'overwrite', 'skip'], 'rename'),
+  value => value
+)
+const filenameTextMax = persistedRef(
+  FILENAME_TEXT_MAX_KEY,
+  loadNumber(FILENAME_TEXT_MAX_KEY, 10, 120, MAX_TEXT_LEN, true)
+)
+const filenameNumberPad = persistedRef(
+  FILENAME_NUMBER_PAD_KEY,
+  loadNumber(FILENAME_NUMBER_PAD_KEY, 1, 8, 8, true)
+)
 
 /** 恢复设置默认值；不会重置当前工作区里的文本、字体或画布。 */
 export function resetSettings() {
@@ -188,7 +142,7 @@ export function resetSettings() {
   dedupeMode.value = 'strict'
   splitMode.value = 'char'
   ignorePunctuation.value = false
-  previewInterval.value = 1
+  previewInterval.value = 2
   previewAutoplay.value = defaultPreviewAutoplay()
   fileConflictMode.value = 'rename'
   filenameTextMax.value = MAX_TEXT_LEN

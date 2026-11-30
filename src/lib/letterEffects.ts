@@ -2,6 +2,10 @@
 // 纯函数输出同一份数据给预览和导出，随机抖动依赖固定种子，避免每次渲染结果不同。
 
 import { splitGraphemes } from './split'
+import { normalizeColor, parseHexColor } from './color'
+import { clampNumber, pickEnum } from './validate'
+
+export { normalizeColor as normalizeLetterColor }
 
 export type LetterMotion = 'none' | 'wave' | 'arch' | 'jitter' | 'bounce'
 export type LetterColorMode = 'none' | 'cycle' | 'gradient' | 'palette' | 'rainbow'
@@ -89,27 +93,6 @@ export const DEFAULT_LETTER_EFFECT: LetterEffect = {
   animate: false
 }
 
-const HEX_COLOR = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i
-
-function clampNumber(value: unknown, min: number, max: number, fallback: number) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return fallback
-  return Math.min(max, Math.max(min, n))
-}
-
-function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
-    ? value as T
-    : fallback
-}
-
-export function normalizeLetterColor(value: unknown, fallback: string) {
-  if (typeof value !== 'string') return fallback
-  const match = HEX_COLOR.exec(value.trim())
-  if (!match) return fallback
-  return `#${match[1].toLowerCase()}${(match[2] ?? 'ff').toLowerCase()}`
-}
-
 export function createLetterEffect(overrides: Partial<LetterEffect> = {}): LetterEffect {
   return sanitizeLetterEffect({ ...DEFAULT_LETTER_EFFECT, ...overrides })
 }
@@ -120,7 +103,7 @@ export function sanitizeLetterEffect(value: unknown): LetterEffect {
   const palette = Array.isArray(raw.palette)
     ? raw.palette
       .slice(0, LETTER_PALETTE_MAX)
-      .map(color => normalizeLetterColor(color, ''))
+      .map(color => normalizeColor(color, ''))
       .filter(Boolean)
     : []
 
@@ -137,8 +120,8 @@ export function sanitizeLetterEffect(value: unknown): LetterEffect {
     seedScope: pickEnum(raw.seedScope, LETTER_SEED_SCOPES, DEFAULT_LETTER_EFFECT.seedScope),
     colorMode: pickEnum(raw.colorMode, LETTER_COLOR_MODES, DEFAULT_LETTER_EFFECT.colorMode),
     colorScope: pickEnum(raw.colorScope, LETTER_COLOR_SCOPES, DEFAULT_LETTER_EFFECT.colorScope),
-    colorA: normalizeLetterColor(raw.colorA, DEFAULT_LETTER_EFFECT.colorA),
-    colorB: normalizeLetterColor(raw.colorB, DEFAULT_LETTER_EFFECT.colorB),
+    colorA: normalizeColor(raw.colorA, DEFAULT_LETTER_EFFECT.colorA),
+    colorB: normalizeColor(raw.colorB, DEFAULT_LETTER_EFFECT.colorB),
     colorStep: clampNumber(raw.colorStep, limits.colorStep.min, limits.colorStep.max, DEFAULT_LETTER_EFFECT.colorStep),
     palette: palette.length > 0 ? palette : [...LETTER_PALETTE],
     animate: raw.animate === true
@@ -210,14 +193,9 @@ interface Rgba {
 }
 
 function parseColor(value: string): Rgba {
-  const match = HEX_COLOR.exec(value.trim())
-  if (!match) return { r: 0, g: 0, b: 0, a: 1 }
-  return {
-    r: parseInt(match[1].slice(0, 2), 16),
-    g: parseInt(match[1].slice(2, 4), 16),
-    b: parseInt(match[1].slice(4, 6), 16),
-    a: match[2] ? parseInt(match[2], 16) / 255 : 1
-  }
+  const color = parseHexColor(value)
+  if (!color) return { r: 0, g: 0, b: 0, a: 1 }
+  return { r: color.r, g: color.g, b: color.b, a: color.a / 255 }
 }
 
 function rgbaCss(color: Rgba) {

@@ -48,7 +48,7 @@ describe('clamp helpers', () => {
 
     const { options } = useImageOptions({})
     expect(options.fontSizeMode).toBe('scale')
-    expect(options.fontSize).toBe(410)
+    expect(options.fontSize).toBe(82)
 
     const { options: fixed } = useImageOptions({
       height: 1000,

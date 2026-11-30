@@ -1,26 +1,7 @@
 export const FALLBACK_FONT = 'sans-serif'
 
-export function hexToRgba(hex: string) {
-  const match = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(hex).trim())
-  if (!match) return 'rgba(0, 0, 0, 1)'
-  const r = parseInt(match[1].slice(0, 2), 16)
-  const g = parseInt(match[1].slice(2, 4), 16)
-  const b = parseInt(match[1].slice(4, 6), 16)
-  const a = match[2] ? parseInt(match[2], 16) / 255 : 1
-  return `rgba(${r}, ${g}, ${b}, ${a})`
-}
-
-/** 把带透明度的颜色合成到白底，用于 JPEG 预览与导出保持一致 */
-export function blendOnWhite(hex: string) {
-  const match = /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(hex).trim())
-  if (!match) return 'rgb(0, 0, 0)'
-  const r = parseInt(match[1].slice(0, 2), 16)
-  const g = parseInt(match[1].slice(2, 4), 16)
-  const b = parseInt(match[1].slice(4, 6), 16)
-  const a = match[2] ? parseInt(match[2], 16) / 255 : 1
-  const blend = (c: number) => Math.round(c * a + 255 * (1 - a))
-  return `rgb(${blend(r)}, ${blend(g)}, ${blend(b)})`
-}
+// 颜色转换集中在 lib/color.ts，这里保留旧导出路径给现有调用方与测试使用
+export { blendOnWhite, hexToRgba } from './color'
 
 export function quoteFamily(name: string) {
   return `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`

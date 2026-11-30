@@ -247,7 +247,7 @@ onUnmounted(() => document.removeEventListener('keydown', onDocumentKeydown))
 
 .status {
   margin-top: 3px;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   line-height: 1.5;
   word-break: break-word;
 }
@@ -272,7 +272,7 @@ onUnmounted(() => document.removeEventListener('keydown', onDocumentKeydown))
 
 .progress-text {
   margin-top: 6px;
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }

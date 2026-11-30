@@ -1,6 +1,12 @@
 // 结构化文字效果：效果器只描述“要什么效果”，由 resolveEffects 统一合并成内联样式。
 // 同一通道（text-shadow / filter / transform）按列表顺序拼接，避免后写的效果覆盖先写的效果。
 
+import { mixHexColor, normalizeColor } from '@/lib/color'
+import { clampInteger, clampNumber, pickEnum } from '@/lib/validate'
+import type { MessageKey } from '@/i18n/types'
+
+export { mixHexColor }
+
 export type GradientType = 'linear' | 'radial' | 'conic'
 export type PatternType = 'stripes' | 'dots' | 'checker' | 'grid'
 export type BlendMode =
@@ -93,6 +99,19 @@ export interface TextEffect {
 
 export const GRADIENT_TYPES: GradientType[] = ['linear', 'radial', 'conic']
 export const PATTERN_TYPES: PatternType[] = ['stripes', 'dots', 'checker', 'grid']
+
+export const GRADIENT_LABEL_KEYS: Record<GradientType, MessageKey> = {
+  linear: 'effect.gradientLinear',
+  radial: 'effect.gradientRadial',
+  conic: 'effect.gradientConic'
+}
+
+export const PATTERN_LABEL_KEYS: Record<PatternType, MessageKey> = {
+  stripes: 'effect.patternStripes',
+  dots: 'effect.patternDots',
+  checker: 'effect.patternChecker',
+  grid: 'effect.patternGrid'
+}
 export const BLEND_MODES: BlendMode[] = [
   'normal',
   'multiply',
@@ -107,42 +126,6 @@ export const BLEND_MODES: BlendMode[] = [
   'color',
   'luminosity'
 ]
-
-export const EFFECT_KINDS: EffectKind[] = [
-  'shadow',
-  'outline',
-  'glow',
-  'stroke',
-  'blur',
-  'perspective',
-  'gradient',
-  'pattern',
-  'extrude',
-  'dropShadow',
-  'emboss',
-  'multiStroke',
-  'chromatic',
-  'blend',
-  'grade'
-]
-
-export const EFFECT_LABEL_KEYS: Record<EffectKind, string> = {
-  shadow: 'effect.shadow',
-  outline: 'effect.outline',
-  glow: 'effect.glow',
-  stroke: 'effect.stroke',
-  blur: 'effect.blur',
-  perspective: 'effect.perspective',
-  gradient: 'effect.gradient',
-  pattern: 'effect.pattern',
-  extrude: 'effect.extrude',
-  dropShadow: 'effect.dropShadow',
-  emboss: 'effect.emboss',
-  multiStroke: 'effect.multiStroke',
-  chromatic: 'effect.chromatic',
-  blend: 'effect.blend',
-  grade: 'effect.grade'
-}
 
 export const MAX_EFFECTS = 30
 
@@ -184,49 +167,149 @@ const DEFAULT_PARAMS: EffectParams = {
   grayscale: 0
 }
 
-const KIND_DEFAULTS: Record<EffectKind, Partial<EffectParams>> = {
-  shadow: { x: 4, y: 4, blur: 8, repeat: 1, color: '#00000080' },
-  outline: { width: 2, color: '#000000ff' },
-  glow: { radius: 20, layers: 1, color: '#00aaffff' },
-  stroke: { width: 8, color: '#ffffffff', hollow: true },
-  blur: { radius: 4 },
-  perspective: {
-    perspective: 300,
-    rotateX: 50,
-    rotateY: 15,
-    rotateZ: 0,
-    skewX: -15,
-    scale: 1,
-    flipX: false,
-    flipY: false
-  },
-  gradient: {
-    gradientType: 'linear',
-    stopCount: 2,
-    angle: 135,
-    color: '#ffffffff',
-    colorMid: '#ff5f6dff',
-    colorMid2: '#ffc371ff',
-    colorMid3: '#00ffffff',
-    colorEnd: '#00aaffff'
-  },
-  pattern: {
-    patternType: 'stripes',
-    patternSize: 12,
-    patternAngle: 45,
-    color: '#ffffffff',
-    colorEnd: '#00000000'
-  },
-  extrude: { depth: 12, angle: 45, color: '#333333ff', colorEnd: '#333333ff' },
-  dropShadow: { x: 0, y: 6, blur: 12, layers: 1, color: '#00000080' },
-  emboss: { angle: 45, depth: 2, blur: 2, color: '#ffffffb3', colorEnd: '#00000080' },
-  multiStroke: { layers: 2, width: 2, color: '#ffffffff', colorEnd: '#00aaffff', hollow: true },
-  chromatic: { x: 3, y: 0, blur: 0, color: '#ff0000ff', colorEnd: '#00ffffff' },
-  blend: { blendMode: 'multiply' },
-  grade: { brightness: 1, contrast: 1, saturate: 1, hue: 0, sepia: 0, grayscale: 0 }
+export interface EffectDefinition {
+  /** i18n key，EffectRack 的添加菜单和卡片标题共用 */
+  labelKey: MessageKey
+  /** 该效果的初始参数，覆盖 DEFAULT_PARAMS 后使用 */
+  defaults: Partial<EffectParams>
+  /** 是否使用主颜色 */
+  hasColor: boolean
+  /** 是否使用结束颜色（渐变、图案、立体等） */
+  hasColorEnd: boolean
 }
 
-const HEX_COLOR = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i
+// 每种效果的唯一元数据来源：新增效果时先在这里登记，
+// EFFECT_KINDS / EFFECT_LABEL_KEYS / 创建默认值都会自动同步。
+export const EFFECT_DEFINITIONS = {
+  shadow: {
+    labelKey: 'effect.shadow',
+    defaults: { x: 4, y: 4, blur: 8, repeat: 1, color: '#00000080' },
+    hasColor: true,
+    hasColorEnd: false
+  },
+  outline: {
+    labelKey: 'effect.outline',
+    defaults: { width: 2, color: '#000000ff' },
+    hasColor: true,
+    hasColorEnd: false
+  },
+  glow: {
+    labelKey: 'effect.glow',
+    defaults: { radius: 20, layers: 1, color: '#00aaffff' },
+    hasColor: true,
+    hasColorEnd: false
+  },
+  stroke: {
+    labelKey: 'effect.stroke',
+    defaults: { width: 8, color: '#ffffffff', hollow: true },
+    hasColor: true,
+    hasColorEnd: false
+  },
+  blur: {
+    labelKey: 'effect.blur',
+    defaults: { radius: 4 },
+    hasColor: false,
+    hasColorEnd: false
+  },
+  perspective: {
+    labelKey: 'effect.perspective',
+    defaults: {
+      perspective: 300,
+      rotateX: 50,
+      rotateY: 15,
+      rotateZ: 0,
+      skewX: -15,
+      scale: 1,
+      flipX: false,
+      flipY: false
+    },
+    hasColor: false,
+    hasColorEnd: false
+  },
+  gradient: {
+    labelKey: 'effect.gradient',
+    defaults: {
+      gradientType: 'linear',
+      stopCount: 2,
+      angle: 135,
+      color: '#ffffffff',
+      colorMid: '#ff5f6dff',
+      colorMid2: '#ffc371ff',
+      colorMid3: '#00ffffff',
+      colorEnd: '#00aaffff'
+    },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  pattern: {
+    labelKey: 'effect.pattern',
+    defaults: {
+      patternType: 'stripes',
+      patternSize: 12,
+      patternAngle: 45,
+      color: '#ffffffff',
+      colorEnd: '#00000000'
+    },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  extrude: {
+    labelKey: 'effect.extrude',
+    defaults: { depth: 12, angle: 45, color: '#333333ff', colorEnd: '#333333ff' },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  dropShadow: {
+    labelKey: 'effect.dropShadow',
+    defaults: { x: 0, y: 6, blur: 12, layers: 1, color: '#00000080' },
+    hasColor: true,
+    hasColorEnd: false
+  },
+  emboss: {
+    labelKey: 'effect.emboss',
+    defaults: { angle: 45, depth: 2, blur: 2, color: '#ffffffb3', colorEnd: '#00000080' },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  multiStroke: {
+    labelKey: 'effect.multiStroke',
+    defaults: { layers: 2, width: 2, color: '#ffffffff', colorEnd: '#00aaffff', hollow: true },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  chromatic: {
+    labelKey: 'effect.chromatic',
+    defaults: { x: 3, y: 0, blur: 0, color: '#ff0000ff', colorEnd: '#00ffffff' },
+    hasColor: true,
+    hasColorEnd: true
+  },
+  blend: {
+    labelKey: 'effect.blend',
+    defaults: { blendMode: 'multiply' },
+    hasColor: false,
+    hasColorEnd: false
+  },
+  grade: {
+    labelKey: 'effect.grade',
+    defaults: { brightness: 1, contrast: 1, saturate: 1, hue: 0, sepia: 0, grayscale: 0 },
+    hasColor: false,
+    hasColorEnd: false
+  }
+} satisfies Record<EffectKind, EffectDefinition>
+
+export const EFFECT_KINDS = Object.keys(EFFECT_DEFINITIONS) as EffectKind[]
+
+export const EFFECT_LABEL_KEYS = Object.fromEntries(
+  EFFECT_KINDS.map(kind => [kind, EFFECT_DEFINITIONS[kind].labelKey])
+) as Record<EffectKind, MessageKey>
+
+export function effectHasColor(kind: EffectKind) {
+  return EFFECT_DEFINITIONS[kind].hasColor
+}
+
+export function effectHasColorEnd(kind: EffectKind) {
+  return EFFECT_DEFINITIONS[kind].hasColorEnd
+}
 
 let effectSeq = 0
 
@@ -235,64 +318,9 @@ function nextEffectId() {
   return `effect-${Date.now().toString(36)}-${effectSeq.toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
-function clampNumber(value: unknown, min: number, max: number, fallback: number) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return fallback
-  return Math.min(max, Math.max(min, n))
-}
-
-function clampInteger(value: unknown, min: number, max: number, fallback: number) {
-  return Math.round(clampNumber(value, min, max, fallback))
-}
-
-function normalizeColor(value: unknown, fallback: string) {
-  if (typeof value !== 'string') return fallback
-  const match = HEX_COLOR.exec(value.trim())
-  if (!match) return fallback
-  return `#${match[1].toLowerCase()}${(match[2] ?? 'ff').toLowerCase()}`
-}
-
-interface RgbaColor {
-  r: number
-  g: number
-  b: number
-  a: number
-}
-
-function parseHexColor(value: unknown): RgbaColor | null {
-  if (typeof value !== 'string') return null
-  const match = HEX_COLOR.exec(value.trim())
-  if (!match) return null
-  return {
-    r: parseInt(match[1].slice(0, 2), 16),
-    g: parseInt(match[1].slice(2, 4), 16),
-    b: parseInt(match[1].slice(4, 6), 16),
-    a: match[2] ? parseInt(match[2], 16) : 255
-  }
-}
-
-function channelToHex(value: number) {
-  return Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, '0')
-}
-
-/** 在两个带 alpha 的十六进制颜色之间插值，用于立体挤出的层间渐隐 */
-export function mixHexColor(from: string, to: string, t: number) {
-  const a = parseHexColor(from)
-  const b = parseHexColor(to)
-  if (!a || !b) return from
-  const k = Math.min(1, Math.max(0, t))
-  return `#${channelToHex(a.r + (b.r - a.r) * k)}${channelToHex(a.g + (b.g - a.g) * k)}${channelToHex(a.b + (b.b - a.b) * k)}${channelToHex(a.a + (b.a - a.a) * k)}`
-}
-
 /** 数字进 CSS 前统一裁掉多余小数，避免 3.0000000000000004px 这类输出 */
 function fmt(value: number) {
   return String(Math.round(value * 100) / 100)
-}
-
-function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
-    ? value as T
-    : fallback
 }
 
 /** 多色标渐变：按 stopCount 取 2–5 个颜色，位置均匀分布 */
@@ -354,7 +382,7 @@ export function createEffect(
     id: nextEffectId(),
     kind,
     enabled: true,
-    params: { ...DEFAULT_PARAMS, ...KIND_DEFAULTS[kind], ...overrides }
+    params: { ...DEFAULT_PARAMS, ...EFFECT_DEFINITIONS[kind].defaults, ...overrides }
   }
 }
 
@@ -369,8 +397,8 @@ export function cloneEffect(effect: TextEffect): TextEffect {
 
 export interface EffectRecipe {
   key: string
-  labelKey: string
-  hintKey?: string
+  labelKey: MessageKey
+  hintKey?: MessageKey
   effects: Array<{ kind: EffectKind; params?: Partial<EffectParams> }>
 }
 

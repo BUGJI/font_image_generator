@@ -7,7 +7,7 @@ import SegmentedControl from '@/components/fields/SegmentedControl.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
 import { DEFAULT_CANVAS, MAX_OFFSET, clampDimension } from '@/composables/useImageOptions'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 
 const { t } = useI18n()
 const { image, preview } = useSplitterContext()
@@ -43,7 +43,7 @@ type AlignOption = {
   h: 'left' | 'center' | 'right'
   v: 'top' | 'middle' | 'bottom'
   icon: string
-  labelKey: string
+  labelKey: MessageKey
 }
 
 const alignOptions: AlignOption[] = [
@@ -206,7 +206,12 @@ function isAligned(option: AlignOption) {
           :title="t('splitter.reset')"
           :aria-label="t('splitter.reset')"
           @click="resetSize"
-        >↺</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 3.5v4h4"></path>
+            <path d="M4.6 7.5a4.5 4.5 0 1 1 .1 3.2"></path>
+          </svg>
+        </button>
       </template>
 
       <div class="size-grid">
@@ -243,14 +248,27 @@ function isAligned(option: AlignOption) {
           :aria-label="t('splitter.aspectLock')"
           :aria-pressed="ratioLocked"
           @click="toggleRatio"
-        >{{ ratioLocked ? '🔒' : '🔓' }}</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="7" width="9" height="6.5" rx="1.2"></rect>
+            <path v-if="ratioLocked" d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"></path>
+            <path v-else d="M5.5 7V5.2a2.5 2.5 0 0 1 4.9-.7"></path>
+          </svg>
+        </button>
         <button
           type="button"
           class="canvas-tool"
           :title="t('splitter.swapDimensions')"
           :aria-label="t('splitter.swapDimensions')"
           @click="swapDimensions"
-        >⇄</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 5.5h9.5"></path>
+            <path d="M10 3 12.5 5.5 10 8"></path>
+            <path d="M13 10.5H3.5"></path>
+            <path d="M6 8 3.5 10.5 6 13"></path>
+          </svg>
+        </button>
         <select
           v-model="preset"
           class="mini-select"
@@ -310,6 +328,8 @@ function isAligned(option: AlignOption) {
         </div>
         <span v-if="!currentAlignment" class="align-state">{{ t('splitter.alignCustom') }}</span>
       </div>
+
+      <p class="hint">{{ t('splitter.globalOffsetHint') }}</p>
     </InspectorSection>
 
     <InspectorSection
@@ -324,7 +344,12 @@ function isAligned(option: AlignOption) {
           :title="t('splitter.reset')"
           :aria-label="t('splitter.reset')"
           @click="resetBg"
-        >↺</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 3.5v4h4"></path>
+            <path d="M4.6 7.5a4.5 4.5 0 1 1 .1 3.2"></path>
+          </svg>
+        </button>
       </template>
 
       <RgbaPicker
@@ -391,6 +416,9 @@ function isAligned(option: AlignOption) {
 }
 
 .canvas-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 28px;
   padding: 0;
@@ -422,7 +450,7 @@ function isAligned(option: AlignOption) {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
 }
 
 .align-row {
@@ -471,27 +499,8 @@ function isAligned(option: AlignOption) {
 
 .align-state {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   white-space: nowrap;
-}
-
-.section-reset {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.9rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.section-reset:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
 }
 
 .quick-colors {
@@ -505,12 +514,12 @@ function isAligned(option: AlignOption) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 7px;
+  padding: 4px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
@@ -538,7 +547,7 @@ function isAligned(option: AlignOption) {
   border-radius: 4px;
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 0.73rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 </style>

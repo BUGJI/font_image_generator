@@ -4,7 +4,7 @@ import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
-const { tags } = useSplitterContext()
+const { tags, preview, exporter } = useSplitterContext()
 const {
   editingIndex,
   editValue,
@@ -12,9 +12,11 @@ const {
   dropIndex,
   tagItems,
   selectedIndices,
+  exportScope,
   toggleSelection,
   clearSelection,
   deleteSelectedTags,
+  addSampleTags,
   onTagClick,
   onContainerClick,
   onDragStart,
@@ -26,11 +28,19 @@ const {
   saveEdit,
   cancelEdit
 } = tags
+const { saving: exporting, saveToFolder } = exporter
 
 const editInput = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
 const tagsEl = ref<HTMLElement | null>(null)
 const focusIndex = ref(0)
 const selectedCount = computed(() => selectedIndices.size)
+const overflowSet = computed(() => new Set(preview.overflowIndices.value))
+
+function exportSelected() {
+  if (selectedCount.value === 0 || exporting.value) return
+  exportScope.value = 'selected'
+  void saveToFolder()
+}
 
 watch(editingIndex, async index => {
   if (index < 0) return
@@ -107,15 +117,32 @@ function finishEdit(index: number, save: boolean) {
 
 <template>
   <div class="tag-board">
-    <div v-if="selectedCount > 0" class="selection-bar">
-      <span class="selection-count">{{ t('splitter.selectedCount', { count: selectedCount }) }}</span>
-      <div class="selection-actions">
-        <button type="button" class="mini-action" @click="deleteSelectedTags">
-          {{ t('splitter.deleteSelected') }}
-        </button>
-        <button type="button" class="mini-action subtle" @click="clearSelection">
-          {{ t('splitter.clearSelection') }}
-        </button>
+    <div class="selection-slot" :class="{ open: selectedCount > 0 }">
+      <div class="selection-inner">
+        <div
+          class="selection-bar"
+          :inert="selectedCount === 0"
+          :aria-hidden="selectedCount === 0"
+        >
+          <span class="selection-count">{{ t('splitter.selectedCount', { count: selectedCount }) }}</span>
+          <div class="selection-actions">
+            <button
+              type="button"
+              class="mini-action primary"
+              :disabled="exporting || selectedCount === 0"
+              :title="t('splitter.exportSelected', { count: selectedCount })"
+              @click="exportSelected"
+            >
+              {{ t('splitter.exportSelectedShort') }}
+            </button>
+            <button type="button" class="mini-action" :disabled="selectedCount === 0" @click="deleteSelectedTags">
+              {{ t('splitter.deleteSelected') }}
+            </button>
+            <button type="button" class="mini-action subtle" :disabled="selectedCount === 0" @click="clearSelection">
+              {{ t('splitter.clearSelection') }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -126,7 +153,12 @@ function finishEdit(index: number, save: boolean) {
       aria-multiselectable="true"
       @click="onContainerClick"
     >
-      <span v-if="tagItems.length === 0" class="placeholder">{{ t('splitter.noText') }}</span>
+      <div v-if="tagItems.length === 0" class="placeholder">
+        <span>{{ t('splitter.noText') }}</span>
+        <button type="button" class="sample-btn" @click="addSampleTags">
+          {{ t('splitter.loadSample') }}
+        </button>
+      </div>
       <template v-for="item in tagItems" :key="item.id">
         <div
           v-if="editingIndex !== item.index"
@@ -134,12 +166,13 @@ function finishEdit(index: number, save: boolean) {
           :class="{
             selected: item.selected,
             dragging: draggingIndex === item.index,
-            'drop-target': dropIndex === item.index
+            'drop-before': dropIndex === item.index && draggingIndex !== null && draggingIndex > item.index,
+            'drop-after': dropIndex === item.index && draggingIndex !== null && draggingIndex < item.index
           }"
           role="option"
           :tabindex="focusIndex === item.index ? 0 : -1"
           :aria-selected="item.selected"
-          :title="item.tag"
+          :title="item.selected ? `${item.tag} · ${t('splitter.editTagHint')}` : item.tag"
           :data-tag-index="item.index"
           draggable="true"
           @focus="focusIndex = item.index"
@@ -149,12 +182,19 @@ function finishEdit(index: number, save: boolean) {
           @dragleave="onDragLeave(item.index)"
           @drop="onDrop(item.index, $event)"
           @click="onTagClick(item.index, $event)"
+          @dblclick="startEdit(item.index)"
           @contextmenu.prevent="onTagClick(item.index, $event)"
           @keydown="onTagKeydown(item.index, $event)"
           @keydown.space.prevent.stop="toggleSelection(item.index)"
           @keydown.enter.prevent.stop="startEdit(item.index)"
         >
           <span class="tag-text">{{ item.tag }}</span>
+          <span
+            v-if="overflowSet.has(item.index)"
+            class="tag-overflow"
+            :title="t('splitter.tagOverflow')"
+            :aria-label="t('splitter.tagOverflow')"
+          >!</span>
         </div>
         <input
           v-else
@@ -180,11 +220,33 @@ function finishEdit(index: number, save: boolean) {
   min-height: 140px;
 }
 
+.selection-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.18s ease, opacity 0.18s ease;
+}
+
+.selection-slot.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.selection-slot:not(.open) {
+  pointer-events: none;
+}
+
+.selection-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .selection-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 4px 8px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
@@ -200,29 +262,47 @@ function finishEdit(index: number, save: boolean) {
 
 .selection-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+  justify-content: flex-end;
 }
 
 .mini-action {
-  padding: 2px 6px;
+  padding: 3px 7px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
   color: var(--accent);
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   cursor: pointer;
 }
 
-.mini-action:hover {
+.mini-action:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--surface);
+}
+
+.mini-action.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.mini-action.primary:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+
+.mini-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .mini-action.subtle {
   color: var(--text-secondary);
 }
 
-.mini-action.subtle:hover {
+.mini-action.subtle:hover:not(:disabled) {
   border-color: var(--border-strong);
   color: var(--text);
 }
@@ -242,8 +322,28 @@ function finishEdit(index: number, save: boolean) {
 }
 
 .placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+.sample-btn {
+  padding: 4px 9px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.sample-btn:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .tag {
@@ -262,9 +362,32 @@ function finishEdit(index: number, save: boolean) {
   user-select: none;
 }
 
+.tag:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
 .tag.selected {
   background: var(--accent);
   color: var(--accent-contrast);
+}
+
+.tag.selected:hover {
+  background: var(--accent);
+  filter: brightness(1.06);
+}
+
+.tag-overflow {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--danger-contrast);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
 }
 
 .tag:focus-visible {
@@ -280,9 +403,24 @@ function finishEdit(index: number, save: boolean) {
   opacity: 0.5;
 }
 
-.tag.drop-target {
-  outline: 2px dashed var(--accent);
-  outline-offset: 2px;
+.tag.drop-before::before,
+.tag.drop-after::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.tag.drop-before::before {
+  left: -4px;
+}
+
+.tag.drop-after::after {
+  right: -4px;
 }
 
 .tag-text {

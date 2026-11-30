@@ -12,6 +12,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
 import { quoteFamily } from '@/lib/css'
+import { readStorage, removeStorage, writeStorage } from '@/lib/storage'
 
 const RECENT_KEY = 'fontgen.recentFonts.v1'
 const RECENT_LIMIT = 5
@@ -71,7 +72,7 @@ const activeFont = computed(() => fontItems.value[activeIndex.value])
 
 function loadRecent(): string[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    const parsed = JSON.parse(readStorage(RECENT_KEY) || '[]')
     return Array.isArray(parsed)
       ? parsed.filter((item): item is string => typeof item === 'string')
       : []
@@ -100,20 +101,12 @@ const recentItems = computed(() => recentPaths.value
 function rememberRecent(path: string) {
   if (!path) return
   recentPaths.value = [path, ...recentPaths.value.filter(item => item !== path)].slice(0, RECENT_LIMIT)
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(recentPaths.value))
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
+  writeStorage(RECENT_KEY, JSON.stringify(recentPaths.value))
 }
 
 function clearRecent() {
   recentPaths.value = []
-  try {
-    localStorage.removeItem(RECENT_KEY)
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
+  removeStorage(RECENT_KEY)
 }
 
 async function openPicker() {
@@ -143,6 +136,11 @@ function choose(path: string) {
   closePicker()
   if (path) rememberRecent(path)
   void onFontSelect()
+}
+
+function clearSearch() {
+  fontFilter.value = ''
+  searchInput.value?.focus()
 }
 
 function moveActive(delta: number) {
@@ -195,7 +193,7 @@ watch(open, value => {
       @click="togglePicker"
     >
       <span class="trigger-text">{{ currentLabel }}</span>
-      <span class="trigger-count">{{ allFonts.length }}</span>
+      <span class="trigger-count">{{ fontLoading ? '…' : allFonts.length }}</span>
       <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
         <path d="M1 3l4 4 4-4"></path>
       </svg>
@@ -215,14 +213,24 @@ watch(open, value => {
       :aria-label="t('splitter.systemFonts')"
       @keydown.esc.prevent.stop="closePicker"
     >
-      <input
-        ref="searchInput"
-        v-model="fontFilter"
-        class="control font-search"
-        :placeholder="t('splitter.searchFonts')"
-        :aria-label="t('splitter.searchFonts')"
-        @keydown="onSearchKeydown"
-      >
+      <div class="font-search-wrap">
+        <input
+          ref="searchInput"
+          v-model="fontFilter"
+          class="control font-search"
+          :placeholder="t('splitter.searchFonts')"
+          :aria-label="t('splitter.searchFonts')"
+          @keydown="onSearchKeydown"
+        >
+        <button
+          v-if="fontFilter"
+          type="button"
+          class="search-clear"
+          :title="t('splitter.clearSearch')"
+          :aria-label="t('splitter.clearSearch')"
+          @click="clearSearch"
+        >×</button>
+      </div>
 
       <template v-if="!fontFilter.trim() && recentItems.length > 0">
         <div class="recent-head">
@@ -259,8 +267,14 @@ watch(open, value => {
         <span class="specimen-name">{{ activeFont.label }}</span>
       </div>
 
-      <div ref="listEl" class="font-list" role="listbox">
-        <p v-if="fontItems.length === 0" class="font-empty">{{ t('splitter.noFonts') }}</p>
+      <div ref="listEl" class="font-list" role="listbox" :aria-busy="fontLoading">
+        <div v-if="fontLoading && fontItems.length === 0" class="font-loading" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          {{ t('splitter.loading') }}
+        </div>
+        <p v-else-if="fontItems.length === 0" class="font-empty">
+          {{ fontFilter.trim() ? t('splitter.noFonts') : t('splitter.noSystemFonts') }}
+        </p>
         <div class="font-spacer" :style="{ height: `${totalSize}px` }">
           <button
             v-for="row in visibleRows"
@@ -357,9 +371,42 @@ watch(open, value => {
   box-shadow: var(--shadow-lg);
 }
 
-.font-search {
+.font-search-wrap {
+  position: relative;
+  display: flex;
   flex: none;
   margin-bottom: 6px;
+}
+
+.font-search {
+  flex: 1;
+  min-width: 0;
+  padding-right: 28px;
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .section-label {
@@ -457,6 +504,30 @@ watch(open, value => {
   padding: 12px 8px;
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+.font-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .font-default.selected,

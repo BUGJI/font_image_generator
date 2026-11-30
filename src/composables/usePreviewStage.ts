@@ -10,15 +10,20 @@ import {
 } from 'vue'
 import { useI18n } from '@/i18n'
 import { useSettings } from '@/composables/useSettings'
-import { measureTextMultiline } from '@/lib/measure'
+import { maxMeasurement, measureTag, measureTags } from '@/lib/textMetrics'
 import {
   MAX_OFFSET,
   clampDimension,
+  clampFontSize,
   clampNumber,
+  clampScale,
   type ImageOptions
 } from '@/composables/useImageOptions'
 
 type ZoomMode = 'fit' | 'actual' | 'custom'
+
+// 手动拖动 / 缩放 / 切换预览后，给用户留出观察时间，避免 1~2 秒后马上被轮播切走
+const AUTO_PAUSE_MS = 8000
 
 interface PreviewStageParams {
   tags: Ref<string[]> | ComputedRef<string[]>
@@ -44,9 +49,11 @@ export function usePreviewStage(params: PreviewStageParams) {
   const previewFilename = ref('-')
   const warningVisible = ref(false)
   const warningText = ref('')
+  const overflowIndices = ref<number[]>([])
   const playing = ref(previewAutoplay.value)
 
-  let warningJumpIndex: number[] = []
+  let autoPauseUntil = 0
+  let advancingByTimer = false
   let previewTimer: ReturnType<typeof setInterval> | null = null
   let previewFrame = 0
   let overflowPending = false
@@ -111,13 +118,13 @@ export function usePreviewStage(params: PreviewStageParams) {
     overflowTimer = null
     const tags = params.tags.value
     if (tags.length === 0) {
-      warningJumpIndex = []
+      overflowIndices.value = []
       warningVisible.value = false
       return
     }
     // 自定义 transform（3D 旋转等）会改变实际占位，按纯文本度量判断会误报
     if (params.hasCustomTransform?.value) {
-      warningJumpIndex = []
+      overflowIndices.value = []
       warningVisible.value = false
       return
     }
@@ -135,12 +142,11 @@ export function usePreviewStage(params: PreviewStageParams) {
     const centerX = canvasWidth / 2 + (Number(params.options.x) || 0)
     const centerY = canvasHeight / 2 + (Number(params.options.y) || 0)
     const truncated: number[] = []
+    const measurements = measureTags(ctx, tags, letterSpacing)
 
-    tags.forEach((tag, index) => {
-      const mw = measureTextMultiline(ctx, tag, letterSpacing)
-      const lines = tag.split('\n')
-      const totalTextHeight = lineHeight * lines.length
-      const halfW = mw / 2 + Math.abs(letterSpacing) / 2 + extra.x
+    measurements.forEach((measurement, index) => {
+      const totalTextHeight = lineHeight * measurement.lines
+      const halfW = measurement.width / 2 + Math.abs(letterSpacing) / 2 + extra.x
       const halfH = totalTextHeight / 2 + extra.y
       if (
         centerX - halfW < 0 || centerX + halfW > canvasWidth ||
@@ -150,7 +156,7 @@ export function usePreviewStage(params: PreviewStageParams) {
       }
     })
 
-    warningJumpIndex = truncated
+    overflowIndices.value = truncated
     if (truncated.length > 0) {
       warningVisible.value = true
       warningText.value = t('status.warningTruncated', { count: truncated.length })
@@ -160,12 +166,65 @@ export function usePreviewStage(params: PreviewStageParams) {
   }
 
   function onWarningClick() {
-    if (warningJumpIndex.length === 0) return
-    let nextIndex = warningJumpIndex.find(i => i > params.currentIndex.value)
-    if (nextIndex === undefined) nextIndex = warningJumpIndex[0]
+    if (overflowIndices.value.length === 0) return
+    let nextIndex = overflowIndices.value.find(i => i > params.currentIndex.value)
+    if (nextIndex === undefined) nextIndex = overflowIndices.value[0]
     params.currentIndex.value = nextIndex
-    startPreviewCycle()
     updatePreviewText()
+  }
+
+  /** 把所有文本按当前画布、偏移和效果外扩一起缩放到刚好放得下 */
+  function fitTextScale() {
+    const tags = params.tags.value
+    if (tags.length === 0) return
+    if (!measureCanvas) measureCanvas = document.createElement('canvas')
+    const ctx = measureCanvas.getContext('2d')
+    if (!ctx) return
+
+    const canvasWidth = params.getCanvasWidth()
+    const canvasHeight = params.getCanvasHeight()
+    const letterSpacing = Number(params.options.letterSpacing) || 0
+    const fontSize = params.fontSize.value
+    const lineHeightRatio = Number(params.options.lineHeight) > 0
+      ? Number(params.options.lineHeight)
+      : 1.2
+    setFont(ctx, fontSize)
+
+    const { width: maxWidth, lines: maxLines } = maxMeasurement(
+      measureTags(ctx, tags, letterSpacing)
+    )
+    if (maxWidth <= 0) return
+
+    const extra = params.getTextExtraBounds()
+    const centerX = canvasWidth / 2 + (Number(params.options.x) || 0)
+    const centerY = canvasHeight / 2 + (Number(params.options.y) || 0)
+    // 效果外扩和字间距不随字号线性缩放，先从可用空间里扣掉，再算文本本身能放多大
+    const availableHalfWidth = Math.min(centerX, canvasWidth - centerX)
+      - extra.x
+      - Math.abs(letterSpacing) / 2
+    const availableHalfHeight = Math.min(centerY, canvasHeight - centerY) - extra.y
+    if (availableHalfWidth <= 0 || availableHalfHeight <= 0) return
+
+    const ratio = Math.min(
+      availableHalfWidth / (maxWidth / 2),
+      availableHalfHeight / (fontSize * lineHeightRatio * maxLines / 2)
+    )
+    if (!Number.isFinite(ratio) || ratio <= 0) return
+
+    const target = clampFontSize(Math.floor(fontSize * ratio * 0.98))
+    if (params.options.fontSizeMode === 'fixed') {
+      params.options.fontSize = target
+    } else {
+      params.options.scale = clampScale(
+        Math.round((target / Math.max(1, canvasHeight * 0.8)) * 1000) / 1000,
+        0.05
+      )
+    }
+    updatePreview()
+  }
+
+  function pauseAutoplayTemporarily(duration = AUTO_PAUSE_MS) {
+    autoPauseUntil = Date.now() + duration
   }
 
   function stopPreviewCycle() {
@@ -180,10 +239,15 @@ export function usePreviewStage(params: PreviewStageParams) {
     previewTimer = setInterval(() => {
       // 窗口隐藏时不要空转；只有 0/1 个文本时轮播也没有意义
       if (document.hidden) return
+      if (Date.now() < autoPauseUntil) return
       const count = params.tags.value.length
       if (count < 2) return
+      advancingByTimer = true
       params.currentIndex.value = (params.currentIndex.value % count + 1) % count
       updatePreviewText()
+      void nextTick(() => {
+        advancingByTimer = false
+      })
     }, intervalMs)
   }
 
@@ -191,6 +255,7 @@ export function usePreviewStage(params: PreviewStageParams) {
     playing.value = !playing.value
     previewAutoplay.value = playing.value
     if (playing.value) {
+      autoPauseUntil = 0
       startPreviewCycle()
     } else {
       stopPreviewCycle()
@@ -202,8 +267,14 @@ export function usePreviewStage(params: PreviewStageParams) {
     const count = params.tags.value.length
     if (count < 2) return
     params.currentIndex.value = ((params.currentIndex.value % count) + delta + count) % count
+    pauseAutoplayTemporarily()
     updatePreviewText()
   }
+
+  // 点击标签等外部入口切换预览时，也暂停一会儿自动轮播
+  watch(params.currentIndex, () => {
+    if (!advancingByTimer) pauseAutoplayTemporarily()
+  })
 
   watch(previewInterval, () => {
     if (playing.value) startPreviewCycle()
@@ -212,8 +283,12 @@ export function usePreviewStage(params: PreviewStageParams) {
   watch(previewAutoplay, value => {
     if (value === playing.value) return
     playing.value = value
-    if (value) startPreviewCycle()
-    else stopPreviewCycle()
+    if (value) {
+      autoPauseUntil = 0
+      startPreviewCycle()
+    } else {
+      stopPreviewCycle()
+    }
   })
 
   function updatePreviewScale() {
@@ -239,22 +314,27 @@ export function usePreviewStage(params: PreviewStageParams) {
   }
 
   function zoomIn() {
+    pauseAutoplayTemporarily()
     setZoom(previewScale.value * 1.25)
   }
 
   function zoomOut() {
+    pauseAutoplayTemporarily()
     setZoom(previewScale.value / 1.25)
   }
 
   function zoomFit() {
+    pauseAutoplayTemporarily()
     zoomMode.value = 'fit'
   }
 
   function zoomActual() {
+    pauseAutoplayTemporarily()
     zoomMode.value = 'actual'
   }
 
   function onStageWheel(e: WheelEvent) {
+    pauseAutoplayTemporarily()
     setZoom(previewScale.value * (e.deltaY < 0 ? 1.1 : 1 / 1.1))
   }
 
@@ -267,11 +347,7 @@ export function usePreviewStage(params: PreviewStageParams) {
     const fontSize = params.fontSize.value
     const extra = params.getTextExtraBounds()
     setFont(ctx, fontSize)
-    let maxW = 0
-    params.tags.value.forEach(tag => {
-      const mw = measureTextMultiline(ctx, tag, letterSpacing)
-      if (mw > maxW) maxW = mw
-    })
+    const maxW = maxMeasurement(measureTags(ctx, params.tags.value, letterSpacing)).width
     if (maxW > 0) {
       params.options.width = clampDimension(Math.ceil((maxW + Math.abs(letterSpacing) + extra.x * 2) * 1.1))
       updatePreview()
@@ -296,9 +372,9 @@ export function usePreviewStage(params: PreviewStageParams) {
       : 1.2)
     const extra = params.getTextExtraBounds()
     setFont(ctx, fontSize)
-    const textWidth = measureTextMultiline(ctx, tag, letterSpacing)
-    const halfW = textWidth / 2 + Math.abs(letterSpacing) / 2 + extra.x
-    const halfH = lineHeight * tag.split('\n').length / 2 + extra.y
+    const measurement = measureTag(ctx, tag, letterSpacing)
+    const halfW = measurement.width / 2 + Math.abs(letterSpacing) / 2 + extra.x
+    const halfH = lineHeight * measurement.lines / 2 + extra.y
     return { canvasWidth, canvasHeight, halfW, halfH }
   }
 
@@ -397,11 +473,14 @@ export function usePreviewStage(params: PreviewStageParams) {
     zoomMode,
     warningVisible,
     warningText,
+    overflowIndices,
     playing,
     previewScaleStyle,
     frameStyle,
     updatePreview,
     onWarningClick,
+    fitTextScale,
+    pauseAutoplayTemporarily,
     zoomIn,
     zoomOut,
     zoomFit,

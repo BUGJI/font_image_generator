@@ -10,7 +10,7 @@ A desktop app built with **Electron + Vue 3 + Vite + TypeScript** that renders t
 
 ## Features
 
-- **Batch text rendering**: Split by "character / word / line" (grapheme-aware characters, locale-aware words) with a live count of what will be added or skipped, or add items one by one; supports strict / ignore-case / allow-duplicates dedupe modes
+- **Batch text rendering**: Split by "character / word / line" (grapheme-aware characters, locale-aware words) with a live count of what will be added or skipped, or add items one by one; very large splits ask for confirmation first; supports strict / ignore-case / allow-duplicates dedupe modes
 - **System font support**: Scans local TTF / OTF fonts (Windows / macOS / Linux), embeds them for preview and export; the font list supports search, virtual scrolling and recent items
 - **Undo / redo**: Add, split, delete, clear, rename and drag-reorder can be undone with `Ctrl+Z` / `Ctrl+Shift+Z`
 - **Rich style options**:
@@ -19,10 +19,10 @@ A desktop app built with **Electron + Vue 3 + Vite + TypeScript** that renders t
   - Bold / italic / underline / strikethrough
   - Structured text effects: shadow, contour shadow, outline, multi-stroke, glow, neon, blur, 3D transform, gradient fill, pattern fill, 3D extrusion, emboss, chromatic split, blend mode and color grading stack by drag-and-drop; custom CSS remains as a fallback
   - Per-letter effects: wave, arch, bounce, random jitter / rotation, per-character scale and colors applied per grapheme cluster; continuous multi-line gradients and a preview-only phase animation, with a fixed random seed keeping preview and export identical
-- **Live preview**: Auto-cycles texts with a configurable interval (default 1 second) and play/pause; warns when text exceeds canvas bounds and lets you jump to it
+- **Live preview**: Auto-cycles texts with a configurable interval (default 2 seconds) and play/pause; pauses briefly after dragging, zooming or manually switching; warns when text exceeds canvas bounds and lets you jump to it or fit the text with one click
 - **Multiple export methods**: Save to folder or bundle as ZIP; PNG / JPG / WEBP formats; existing files can be renamed, overwritten or skipped
 - **Custom filenames**: `{timestamp}` `{text}` `{number}` `{ext}` placeholder templates; text length and number padding are configurable
-- **Convenient interactions**: Click to select (Ctrl multi-select / Shift range-select), click again to edit, Delete to remove, drag to reorder, F2 to rename; arrow keys move focus between texts
+- **Convenient interactions**: Click to select (Ctrl multi-select / Shift range-select), double-click to edit, Delete to remove, drag to reorder, F2 to rename; export the selected items directly; arrow keys move focus between texts
 - **Desktop experience**: Frameless window, light/dark theme, window size memory, settings panel
 
 <img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/e3e15abd-b415-4e9d-8535-26e6ffeba2f7" />
@@ -86,13 +86,13 @@ The `version` in `package.json` must match the tag, otherwise the Release workfl
 
 ## Usage
 
-1. **Enter text**: Type content in the left text box
+1. **Enter text**: Type content in the left text box; when the list is empty, click **Load sample texts** to try it out
    - Click **Add** or press `Ctrl+Enter` to add items one by one
-   - Choose **Chars / Words / Lines** and click **Split** (or press `Alt+1 / Alt+2 / Alt+3`); the live preview shows how many items will be added or skipped
+   - Choose **Chars / Words / Lines** and click **Split** (or press `Alt+1 / Alt+2 / Alt+3`); the live preview shows how many items will be added or skipped, and splits over 200 items ask for confirmation
    - **Ignore punctuation** and the dedupe mode (strict / ignore case / allow duplicates) are optional; use the undo button or `Ctrl+Z` to revert
 2. **Choose a font**: Open the font picker and search system fonts (embedded automatically) or use the default `sans-serif`
 3. **Adjust styles**: Set canvas size, colors, font size, spacing, etc.; add or drag effects (shadow, outline, glow, blur, 3D, gradient, pattern, extrusion, emboss, chromatic split, blend mode) in the **Effects** rack, and use **Custom CSS** as a fallback
-4. **Preview**: The center area cycles through every text (play/pause, previous/next, fit or click the percentage to zoom); a red warning means some text exceeds the canvas
+4. **Preview**: The center area cycles through every text (play/pause, previous/next, **Fit** / **1:1** zoom); a red warning means some text exceeds the canvas, with a one-click fit
 5. **Export**: Choose **All** or **Selected** in the bottom bar, click **Save to folder**, use the copy button for the current image, or expand the menu to choose **Save as ZIP**
 
 ### Language Settings

@@ -1,4 +1,5 @@
 import { onUnmounted } from 'vue'
+import { readStorage, writeStorage } from '@/lib/storage'
 import type { TextEffect } from '@/lib/effects'
 import type { LetterEffect } from '@/lib/letterEffects'
 
@@ -41,7 +42,7 @@ export function loadWorkspace(): StoredWorkspace | null {
   try {
     // v3 优先；升级时依次回退读取旧版本，写入统一走 v3
     for (const key of [WORKSPACE_KEY, ...LEGACY_WORKSPACE_KEYS]) {
-      const stored = parseStoredWorkspace(localStorage.getItem(key))
+      const stored = parseStoredWorkspace(readStorage(key))
       if (stored) return stored
     }
     return null
@@ -55,7 +56,7 @@ export function useWorkspacePersistence(buildSnapshot: () => WorkspaceSnapshot) 
 
   function save() {
     try {
-      localStorage.setItem(WORKSPACE_KEY, JSON.stringify({
+      writeStorage(WORKSPACE_KEY, JSON.stringify({
         version: 3,
         ...buildSnapshot()
       }))

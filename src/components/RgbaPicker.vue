@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { normalizeHexInput } from '@/lib/color'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
@@ -48,17 +49,13 @@ function onHexInput(e: Event) {
 }
 
 function commitHex() {
-  const value = hexInput.value.trim()
-  const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
-  if (!match) {
+  const normalized = normalizeHexInput(hexInput.value)
+  if (!normalized) {
     hexInput.value = hex.value
     return
   }
-  const digits = match[1].length === 3
-    ? match[1].split('').map(char => char + char).join('')
-    : match[1]
-  hexInput.value = `#${digits.toLowerCase()}`
-  update(hexInput.value, alpha.value)
+  hexInput.value = normalized
+  update(normalized, alpha.value)
 }
 
 interface EyeDropperResult {

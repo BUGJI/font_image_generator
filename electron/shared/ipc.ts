@@ -51,5 +51,6 @@ export interface ElectronAPI {
   toggleMaximizeWindow: () => void
   closeWindow: () => void
   setWindowMemoryEnabled: (enabled: boolean) => void
+  setExportProgress: (value: number, mode?: 'normal' | 'indeterminate') => void
   onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
 }

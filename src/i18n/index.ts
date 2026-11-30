@@ -1,10 +1,11 @@
 import { ref, watch } from 'vue'
-import type { MessageRecord } from './types'
+import { readStorage, writeStorage } from '@/lib/storage'
+import type { MessageKey, MessageRecord } from './types'
 import zhCN from './locales/zh-CN'
 import en from './locales/en'
 import ko from './locales/ko'
 
-export type { MessageRecord } from './types'
+export type { MessageKey, MessageRecord } from './types'
 
 export type Locale = 'zh-CN' | 'en' | 'ko'
 
@@ -26,7 +27,7 @@ function systemLocale(): Locale {
 }
 
 function detectLocale(): Locale {
-  const saved = localStorage.getItem(LOCALE_KEY) as Locale | null
+  const saved = readStorage(LOCALE_KEY) as Locale | null
   if (saved && SUPPORTED_LOCALES.includes(saved)) return saved
   return systemLocale()
 }
@@ -36,14 +37,14 @@ const locale = ref<Locale>(detectLocale())
 watch(
   locale,
   v => {
-    localStorage.setItem(LOCALE_KEY, v)
+    writeStorage(LOCALE_KEY, v)
     document.documentElement.lang = v
     document.title = messages[v]['app.title']
   },
   { immediate: true }
 )
 
-export function t(key: string, params?: Record<string, string | number>): string {
+export function t(key: MessageKey, params?: Record<string, string | number>): string {
   const dict = messages[locale.value]
   let str = dict[key] ?? messages.en[key] ?? key
   if (params) {

@@ -1,0 +1,164 @@
+/* 设置面板内部样式：四个页签拆成子组件后需要非 scoped 样式才能作用到子组件。
+   全部以 .settings-panel 前缀限定，避免影响应用其他区域的同名 class。 */
+
+.settings-panel h3 {
+  font-size: 0.95rem;
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+
+.settings-panel .setting-row {
+  margin-bottom: 18px;
+}
+
+.settings-panel .setting-group {
+  margin-bottom: 22px;
+}
+
+.settings-panel .setting-group h4 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 0 0 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-panel .setting-group h4:not(:first-child) {
+  margin-top: 4px;
+}
+
+.settings-panel .setting-label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.settings-panel .control {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.settings-panel .control::placeholder {
+  color: var(--muted);
+}
+
+.settings-panel .hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.7;
+}
+
+.settings-panel .group-hint {
+  margin: 0 0 14px;
+}
+
+.settings-panel .filename-example {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.settings-panel .filename-example code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-family: monospace;
+  font-size: 0.74rem;
+}
+
+.settings-panel .about-info + .setting-group {
+  margin-top: 22px;
+}
+
+.settings-panel .hint code {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.72rem;
+}
+
+.settings-panel .preset-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-panel .checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-panel .checkbox input {
+  accent-color: var(--accent);
+}
+
+.settings-panel .btn.small {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+.settings-panel .radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-panel .radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-panel .radio input {
+  accent-color: var(--accent);
+}
+
+.settings-panel .about-info .app-name {
+  font-size: 1rem;
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.settings-panel .about-list {
+  list-style: none;
+}
+
+.settings-panel .about-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-panel .about-list li b {
+  color: var(--text);
+  font-weight: 500;
+}

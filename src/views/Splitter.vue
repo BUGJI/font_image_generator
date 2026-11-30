@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import TextPanel from '@/components/splitter/TextPanel.vue'
 import InspectorPanel from '@/components/splitter/InspectorPanel.vue'
 import PanelTabs from '@/components/splitter/PanelTabs.vue'
 import PreviewStage from '@/components/splitter/PreviewStage.vue'
 import LetterText from '@/components/splitter/LetterText.vue'
-import {
-  INSPECTOR_TABS,
-  INSPECTOR_TAB_STORAGE_KEY,
-  type InspectorTab
-} from '@/components/splitter/inspectorTabs'
 import { useI18n } from '@/i18n'
 import { showToast } from '@/composables/useToast'
 import { loadWorkspace, useWorkspacePersistence } from '@/composables/useWorkspace'
@@ -23,6 +18,13 @@ import { usePreviewStage } from '@/composables/usePreviewStage'
 import { useExporter } from '@/composables/useExporter'
 import { provideSplitterContext } from '@/composables/splitterContext'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import {
+  MAX_INSPECTOR_WIDTH,
+  MIN_INSPECTOR_WIDTH,
+  useInspectorLayout
+} from '@/composables/useInspectorLayout'
+import { usePanelTabs } from '@/composables/usePanelTabs'
+import { useEditorShortcuts } from '@/composables/useEditorShortcuts'
 
 const { t } = useI18n()
 
@@ -128,193 +130,24 @@ const { previewRootStyle, previewTextStyle, letterEffect } = style
 const isCompact = useMediaQuery('(max-width: 1279px)')
 const sideLeft = ref<HTMLElement | null>(null)
 
-const MIN_INSPECTOR_WIDTH = 300
-const MAX_INSPECTOR_WIDTH = 520
-const DEFAULT_INSPECTOR_WIDTH = 340
-const INSPECTOR_WIDTH_KEY = 'fontgen.inspectorWidth.v1'
+const {
+  inspectorWidth,
+  startInspectorResize,
+  onInspectorResize,
+  endInspectorResize,
+  resetInspectorWidth,
+  onInspectorResizeKey
+} = useInspectorLayout()
 
-function clampInspectorWidth(value: number) {
-  return Math.min(MAX_INSPECTOR_WIDTH, Math.max(MIN_INSPECTOR_WIDTH, Math.round(value)))
-}
-
-function loadInspectorWidth() {
-  try {
-    const raw = localStorage.getItem(INSPECTOR_WIDTH_KEY)
-    if (raw !== null) {
-      const saved = Number(raw)
-      if (Number.isFinite(saved)) return clampInspectorWidth(saved)
-    }
-  } catch {
-    /* 忽略存储不可用 */
-  }
-  return DEFAULT_INSPECTOR_WIDTH
-}
-
-const inspectorWidth = ref(loadInspectorWidth())
-let resizingInspector = false
-let resizeStartX = 0
-let resizeStartWidth = 0
-
-function saveInspectorWidth() {
-  try {
-    localStorage.setItem(INSPECTOR_WIDTH_KEY, String(inspectorWidth.value))
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
-}
-
-function startInspectorResize(e: PointerEvent) {
-  if (e.button !== 0 || !e.isPrimary) return
-  resizingInspector = true
-  resizeStartX = e.clientX
-  resizeStartWidth = inspectorWidth.value
-  try {
-    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
-  } catch {
-    /* 合成事件或指针已释放时忽略 */
-  }
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-}
-
-function onInspectorResize(e: PointerEvent) {
-  if (!resizingInspector) return
-  const next = resizeStartWidth - (e.clientX - resizeStartX)
-  inspectorWidth.value = clampInspectorWidth(next)
-}
-
-function endInspectorResize(e: PointerEvent) {
-  if (!resizingInspector) return
-  resizingInspector = false
-  const target = e.currentTarget as HTMLElement | null
-  if (target?.hasPointerCapture?.(e.pointerId)) {
-    target.releasePointerCapture(e.pointerId)
-  }
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-  saveInspectorWidth()
-}
-
-function resetInspectorWidth() {
-  inspectorWidth.value = DEFAULT_INSPECTOR_WIDTH
-  saveInspectorWidth()
-}
-
-function onInspectorResizeKey(e: KeyboardEvent) {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-  e.preventDefault()
-  const step = e.shiftKey ? 40 : 10
-  inspectorWidth.value = clampInspectorWidth(
-    inspectorWidth.value + (e.key === 'ArrowLeft' ? step : -step)
-  )
-  saveInspectorWidth()
-}
-
-function loadInspectorTab(): InspectorTab {
-  try {
-    const saved = localStorage.getItem(INSPECTOR_TAB_STORAGE_KEY)
-    if (saved === 'font' || saved === 'appearance' || saved === 'canvas') return saved
-  } catch {
-    /* 忽略存储不可用 */
-  }
-  return 'font'
-}
-
-const SIDE_TAB_STORAGE_KEY = 'fontgen.sideTab.v1'
-
-function loadSideTab(): string {
-  try {
-    const saved = localStorage.getItem(SIDE_TAB_STORAGE_KEY)
-    if (saved === 'text' || saved === 'font' || saved === 'appearance' || saved === 'canvas') {
-      return saved
-    }
-  } catch {
-    /* 忽略存储不可用 */
-  }
-  return 'text'
-}
-
-const sideTab = ref<string>(loadSideTab())
-const inspectorTab = ref<InspectorTab>(
-  sideTab.value === 'font' || sideTab.value === 'appearance' || sideTab.value === 'canvas'
-    ? sideTab.value
-    : loadInspectorTab()
-)
-
-watch(inspectorTab, value => {
-  // 宽屏切换检查器标签时，同步窄屏的「文本/字体/外观/画布」状态
-  sideTab.value = value
-  try {
-    localStorage.setItem(INSPECTOR_TAB_STORAGE_KEY, value)
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
-})
-
-watch(sideTab, value => {
-  try {
-    localStorage.setItem(SIDE_TAB_STORAGE_KEY, value)
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
-})
-
-const sideTabs = computed(() => [
-  { key: 'text', label: t('splitter.tabText') },
-  ...INSPECTOR_TABS.map(tab => ({ key: tab.key, label: t(tab.labelKey) }))
-])
-
-function switchSideTab(value: string) {
-  sideTab.value = value
-  if (value === 'font' || value === 'appearance' || value === 'canvas') {
-    inspectorTab.value = value
-  }
+const { sideTab, inspectorTab, sideTabs, switchSideTab, setInspectorTab } = usePanelTabs(() => {
   // 切换面板时回到顶部，避免沿用上一个面板的滚动位置
   nextTick(() => sideLeft.value?.scrollTo({ top: 0 }))
-}
+})
 
-function setInspectorTab(value: InspectorTab) {
-  inspectorTab.value = value
-}
-
-function onDocumentKeydown(e: KeyboardEvent) {
-  if (e.isComposing) return
-  const target = e.target
-  if (target instanceof HTMLElement) {
-    // 只有真正的文本输入目标才让出快捷键；按钮/链接获得焦点时 Ctrl+Z、Delete 仍然有效
-    const tag = target.tagName
-    if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || target.isContentEditable) return
-    // 弹窗 / 菜单（设置、确认、字体选择、导出菜单）打开时不触发标签快捷键
-    if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
-    if (document.querySelector('.settings-overlay, .confirm-overlay')) return
-  }
-  const modifier = e.ctrlKey || e.metaKey
-  if (modifier && e.key.toLowerCase() === 'z') {
-    e.preventDefault()
-    if (e.shiftKey) tags.redo()
-    else tags.undo()
-  } else if (modifier && e.key.toLowerCase() === 'y') {
-    e.preventDefault()
-    tags.redo()
-  } else if (e.key === 'Delete') {
-    tags.deleteSelectedTags()
-  } else if (e.key === 'F2') {
-    if (tags.selectedIndices.size === 1) {
-      const idx = tags.selectedIndices.values().next().value
-      if (idx !== undefined) tags.startEdit(idx)
-    }
-  }
-}
+useEditorShortcuts(tags)
 
 onMounted(() => {
   fonts.loadFonts()
-  document.addEventListener('keydown', onDocumentKeydown)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('keydown', onDocumentKeydown)
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
 })
 </script>
 <template>
@@ -385,7 +218,7 @@ onUnmounted(() => {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 6px var(--inspector-width, 340px);
+  grid-template-columns: 300px minmax(0, 1fr) 8px var(--inspector-width, 340px);
   grid-template-areas: 'text stage resizer inspector';
   overflow: hidden;
   background: var(--bg);
@@ -432,11 +265,34 @@ onUnmounted(() => {
   width: 1px;
   background: var(--border);
   transform: translateX(-50%);
+  transition: width 0.15s ease, background-color 0.15s ease;
+}
+
+/* 静止时是一条分隔线，hover / 聚焦时显示中间的拖拽把手 */
+.inspector-resizer::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: 4px;
+  height: 26px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
 .inspector-resizer:hover::after,
 .inspector-resizer:focus-visible::after {
   width: 3px;
+  background: var(--accent);
+}
+
+.inspector-resizer:hover::before,
+.inspector-resizer:focus-visible::before {
+  opacity: 1;
   background: var(--accent);
 }
 
@@ -503,7 +359,7 @@ onUnmounted(() => {
 @media (max-width: 899px) {
   .workbench {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(300px, 52vh) minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 46vh) minmax(0, 1fr);
     grid-template-areas:
       'stage'
       'left';

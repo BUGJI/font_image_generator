@@ -8,12 +8,14 @@ import { useI18n } from '@/i18n'
 import { partitionNewTexts, splitText } from '@/lib/split'
 
 const { t, locale } = useI18n()
-const { tags } = useSplitterContext()
+const { tags, exporter } = useSplitterContext()
+const saving = exporter.saving
 const {
   text,
   tagTexts,
   canUndo,
   canRedo,
+  editingIndex,
   undo,
   redo,
   addSplitTag,
@@ -24,10 +26,16 @@ const {
 const { splitMode, ignorePunctuation, dedupeMode } = useSettings()
 
 const modeOptions = computed(() => [
-  { value: 'char', label: t('splitter.modeChar') },
-  { value: 'word', label: t('splitter.modeWord') },
-  { value: 'line', label: t('splitter.modeLine') }
+  { value: 'char', label: t('splitter.modeChar'), title: `${t('splitter.modeChar')} (Alt+1)` },
+  { value: 'word', label: t('splitter.modeWord'), title: `${t('splitter.modeWord')} (Alt+2)` },
+  { value: 'line', label: t('splitter.modeLine'), title: `${t('splitter.modeLine')} (Alt+3)` }
 ])
+
+const splitShortcut = computed(() => {
+  if (splitMode.value === 'word') return 'Alt+2'
+  if (splitMode.value === 'line') return 'Alt+3'
+  return 'Alt+1'
+})
 
 const preview = computed(() => {
   const parts = splitText(text.value, splitMode.value, locale.value, {
@@ -46,12 +54,17 @@ const preview = computed(() => {
 })
 
 function doSplit() {
-  splitBy(splitMode.value)
+  void splitBy(splitMode.value)
 }
 </script>
 
 <template>
-  <div class="pane pane-text">
+  <div
+    class="pane pane-text"
+    :class="{ 'is-locked': saving }"
+    :inert="saving"
+    :aria-busy="saving"
+  >
     <div class="panel-head">
       <h3>{{ t('splitter.inputText') }}</h3>
       <div class="history-actions">
@@ -61,14 +74,24 @@ function doSplit() {
           :aria-label="t('splitter.undo')"
           :disabled="!canUndo"
           @click="undo"
-        >&#8634;</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 3.5 3 7l3.5 3.5"></path>
+            <path d="M3 7h6.5a4 4 0 0 1 0 8H6"></path>
+          </svg>
+        </button>
         <button
           class="icon-mini"
           :title="t('splitter.redo')"
           :aria-label="t('splitter.redo')"
           :disabled="!canRedo"
           @click="redo"
-        >&#8635;</button>
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9.5 3.5 13 7l-3.5 3.5"></path>
+            <path d="M13 7H6.5a4 4 0 0 0 0 8H10"></path>
+          </svg>
+        </button>
       </div>
     </div>
 
@@ -90,7 +113,12 @@ function doSplit() {
         class="split-modes"
         :options="modeOptions"
       />
-      <button class="btn split-btn" :disabled="preview.added === 0" @click="doSplit">
+      <button
+        class="btn split-btn"
+        :disabled="preview.added === 0"
+        :title="t('splitter.splitHint', { shortcut: splitShortcut })"
+        @click="doSplit"
+      >
         {{ t('splitter.split') }}
       </button>
     </div>
@@ -122,7 +150,8 @@ function doSplit() {
     <TagBoard />
 
     <p class="hint">
-      <template v-if="tagTexts.length > 0">
+      <template v-if="editingIndex >= 0">{{ t('splitter.hint.editing') }}</template>
+      <template v-else-if="tagTexts.length > 0">
         {{ t('splitter.hint.tags', { count: tagTexts.length }) }}
       </template>
       <template v-else>{{ t('splitter.hint.empty') }}</template>
@@ -131,6 +160,10 @@ function doSplit() {
 </template>
 
 <style scoped>
+.pane-text.is-locked {
+  opacity: 0.68;
+}
+
 .panel-head {
   display: flex;
   align-items: center;
@@ -151,8 +184,11 @@ function doSplit() {
 }
 
 .icon-mini {
-  width: 24px;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -201,7 +237,7 @@ function doSplit() {
   min-height: 20px;
   margin-bottom: 10px;
   color: var(--muted);
-  font-size: 0.73rem;
+  font-size: 0.76rem;
 }
 
 .preview-empty {
@@ -228,11 +264,11 @@ function doSplit() {
 }
 
 .mini-select {
-  padding: 1px 4px;
+  padding: 2px 4px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   background: var(--surface);
   color: var(--text);
-  font-size: 0.73rem;
+  font-size: 0.76rem;
 }
 </style>

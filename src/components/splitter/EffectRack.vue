@@ -1,25 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import EffectParams from './EffectParams.vue'
 import InspectorSection from './InspectorSection.vue'
-import NumberField from '@/components/fields/NumberField.vue'
-import RangeField from '@/components/fields/RangeField.vue'
-import RgbaPicker from '@/components/RgbaPicker.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { confirmAction } from '@/composables/useConfirm'
 import { showToast } from '@/composables/useToast'
 import {
-  BLEND_MODES,
   EFFECT_KINDS,
   EFFECT_LABEL_KEYS,
-  GRADIENT_TYPES,
+  GRADIENT_LABEL_KEYS,
   MAX_EFFECTS,
-  PATTERN_TYPES,
+  PATTERN_LABEL_KEYS,
+  effectHasColor,
+  effectHasColorEnd,
   resolveEffects,
   type EffectConflictChannel,
   type EffectKind,
   type TextEffect
 } from '@/lib/effects'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 
 const { t } = useI18n()
 const { style } = useSplitterContext()
@@ -53,7 +52,7 @@ const hasGradient = computed(() => effects.value.some(effect => effect.kind === 
 const hasPattern = computed(() => effects.value.some(effect => effect.kind === 'pattern' && effect.enabled))
 const hasBlend = computed(() => effects.value.some(effect => effect.kind === 'blend' && effect.enabled))
 
-const CONFLICT_TITLES: Record<EffectConflictChannel, string> = {
+const CONFLICT_TITLES: Record<EffectConflictChannel, MessageKey> = {
   'text-stroke': 'effect.strokeConflict',
   fill: 'effect.fillConflict',
   blend: 'effect.blendConflict'
@@ -208,9 +207,9 @@ function summarize(effect: TextEffect) {
       return parts.join(' · ')
     }
     case 'gradient':
-      return `${t(`effect.gradient${p.gradientType[0].toUpperCase()}${p.gradientType.slice(1)}`)} · ${formatNumber(p.angle)}°`
+      return `${t(GRADIENT_LABEL_KEYS[p.gradientType])} · ${formatNumber(p.angle)}°`
     case 'pattern':
-      return `${t(`effect.pattern${p.patternType[0].toUpperCase()}${p.patternType.slice(1)}`)} · ${formatNumber(p.patternSize)}px`
+      return `${t(PATTERN_LABEL_KEYS[p.patternType])} · ${formatNumber(p.patternSize)}px`
     case 'extrude':
       return `${formatNumber(p.depth)}px · ${formatNumber(p.angle)}°`
     case 'dropShadow': {
@@ -230,29 +229,6 @@ function summarize(effect: TextEffect) {
     default:
       return ''
   }
-}
-
-function hasColor(effect: TextEffect) {
-  return effect.kind === 'shadow'
-    || effect.kind === 'outline'
-    || effect.kind === 'glow'
-    || effect.kind === 'stroke'
-    || effect.kind === 'gradient'
-    || effect.kind === 'pattern'
-    || effect.kind === 'extrude'
-    || effect.kind === 'dropShadow'
-    || effect.kind === 'emboss'
-    || effect.kind === 'multiStroke'
-    || effect.kind === 'chromatic'
-}
-
-function hasColorEnd(effect: TextEffect) {
-  return effect.kind === 'gradient'
-    || effect.kind === 'pattern'
-    || effect.kind === 'extrude'
-    || effect.kind === 'emboss'
-    || effect.kind === 'multiStroke'
-    || effect.kind === 'chromatic'
 }
 
 function onDragStart(index: number, event: DragEvent) {
@@ -335,7 +311,16 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
             :title="t('effect.dragHint')"
             @dragstart="onDragStart(index, $event)"
             @dragend="onDragEnd"
-          >⠿</span>
+          >
+            <svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true">
+              <circle cx="3" cy="4" r="1"></circle>
+              <circle cx="7" cy="4" r="1"></circle>
+              <circle cx="3" cy="8" r="1"></circle>
+              <circle cx="7" cy="8" r="1"></circle>
+              <circle cx="3" cy="12" r="1"></circle>
+              <circle cx="7" cy="12" r="1"></circle>
+            </svg>
+          </span>
           <label class="effect-toggle" :title="effect.enabled ? t('effect.disable') : t('effect.enable')">
             <input
               v-model="effect.enabled"
@@ -362,12 +347,12 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
             </span>
             <span v-if="!isExpanded(effect.id)" class="effect-summary">
               <span
-                v-if="hasColor(effect)"
+                v-if="effectHasColor(effect.kind)"
                 class="summary-color"
                 :style="{ backgroundColor: effect.params.color }"
               ></span>
               <span
-                v-if="hasColorEnd(effect)"
+                v-if="effectHasColorEnd(effect.kind)"
                 class="summary-color"
                 :style="{ backgroundColor: effect.params.colorEnd }"
               ></span>
@@ -380,7 +365,13 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
               :title="t('effect.moreActions')"
               :aria-label="t('effect.moreActions')"
               aria-haspopup="menu"
-            >⋯</summary>
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <circle cx="3.5" cy="8" r="1.3"></circle>
+                <circle cx="8" cy="8" r="1.3"></circle>
+                <circle cx="12.5" cy="8" r="1.3"></circle>
+              </svg>
+            </summary>
             <div class="effect-menu-list" role="menu">
               <button
                 type="button"
@@ -404,468 +395,7 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
           </details>
         </div>
 
-        <div v-show="isExpanded(effect.id)" class="effect-params">
-          <template v-if="effect.kind === 'shadow'">
-            <NumberField
-              v-model="effect.params.x"
-              :label="t('effect.offsetX')"
-              :min="-500"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.y"
-              :label="t('effect.offsetY')"
-              :min="-500"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.blur"
-              :label="t('effect.blurRadius')"
-              :min="0"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.repeat"
-              :label="t('effect.repeat')"
-              :min="1"
-              :max="20"
-              :integer="true"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-          </template>
-
-          <template v-else-if="effect.kind === 'outline'">
-            <NumberField
-              v-model="effect.params.width"
-              :label="t('effect.width')"
-              :min="0"
-              :max="100"
-              suffix="px"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-          </template>
-
-          <template v-else-if="effect.kind === 'glow'">
-            <RangeField
-              v-model="effect.params.radius"
-              :label="t('effect.radius')"
-              :min="0"
-              :max="200"
-              unit="px"
-            />
-            <NumberField
-              v-model="effect.params.layers"
-              :label="t('effect.layers')"
-              :min="1"
-              :max="6"
-              :integer="true"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-          </template>
-
-          <template v-else-if="effect.kind === 'stroke'">
-            <NumberField
-              v-model="effect.params.width"
-              :label="t('effect.width')"
-              :min="0"
-              :max="100"
-              suffix="px"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <label class="effect-check">
-              <input v-model="effect.params.hollow" type="checkbox">
-              <span>{{ t('effect.hollow') }}</span>
-            </label>
-            <p class="effect-note">{{ t('effect.strokeHollowNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'blur'">
-            <RangeField
-              v-model="effect.params.radius"
-              :label="t('effect.radius')"
-              :min="0"
-              :max="200"
-              unit="px"
-            />
-            <p class="effect-note">{{ t('effect.blurNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'perspective'">
-            <NumberField
-              v-model="effect.params.perspective"
-              :label="t('effect.perspectiveDistance')"
-              :min="0"
-              :max="2000"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.rotateX"
-              :label="t('effect.rotateX')"
-              :min="-180"
-              :max="180"
-              suffix="°"
-            />
-            <NumberField
-              v-model="effect.params.rotateY"
-              :label="t('effect.rotateY')"
-              :min="-180"
-              :max="180"
-              suffix="°"
-            />
-            <NumberField
-              v-model="effect.params.rotateZ"
-              :label="t('effect.rotateZ')"
-              :min="-180"
-              :max="180"
-              suffix="°"
-            />
-            <NumberField
-              v-model="effect.params.skewX"
-              :label="t('effect.skewX')"
-              :min="-180"
-              :max="180"
-              suffix="°"
-            />
-            <NumberField
-              v-model="effect.params.scale"
-              :label="t('effect.scale')"
-              :min="0.1"
-              :max="5"
-              :step="0.01"
-              :wheel-step="0.01"
-            />
-            <label class="effect-check">
-              <input v-model="effect.params.flipX" type="checkbox">
-              <span>{{ t('effect.flipX') }}</span>
-            </label>
-            <label class="effect-check">
-              <input v-model="effect.params.flipY" type="checkbox">
-              <span>{{ t('effect.flipY') }}</span>
-            </label>
-            <p class="effect-note">{{ t('effect.transformNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'gradient'">
-            <label class="effect-select-field">
-              <span class="param-label">{{ t('effect.gradientType') }}</span>
-              <select v-model="effect.params.gradientType">
-                <option v-for="type in GRADIENT_TYPES" :key="type" :value="type">
-                  {{ t(`effect.gradient${type[0].toUpperCase()}${type.slice(1)}`) }}
-                </option>
-              </select>
-            </label>
-            <label class="effect-select-field">
-              <span class="param-label">{{ t('effect.stopCount') }}</span>
-              <select v-model.number="effect.params.stopCount">
-                <option :value="2">2</option>
-                <option :value="3">3</option>
-                <option :value="4">4</option>
-                <option :value="5">5</option>
-              </select>
-            </label>
-            <NumberField
-              v-if="effect.params.gradientType !== 'radial'"
-              v-model="effect.params.angle"
-              :label="t('effect.angle')"
-              :min="0"
-              :max="360"
-              suffix="°"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div v-if="effect.params.stopCount >= 3" class="color-field">
-              <span class="param-label">{{ t('effect.colorMid') }}</span>
-              <RgbaPicker v-model="effect.params.colorMid" />
-            </div>
-            <div v-if="effect.params.stopCount >= 4" class="color-field">
-              <span class="param-label">{{ t('effect.colorMid2') }}</span>
-              <RgbaPicker v-model="effect.params.colorMid2" />
-            </div>
-            <div v-if="effect.params.stopCount >= 5" class="color-field">
-              <span class="param-label">{{ t('effect.colorMid3') }}</span>
-              <RgbaPicker v-model="effect.params.colorMid3" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.colorEnd') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <p class="effect-note">{{ t('effect.gradientNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'pattern'">
-            <label class="effect-select-field">
-              <span class="param-label">{{ t('effect.patternType') }}</span>
-              <select v-model="effect.params.patternType">
-                <option v-for="type in PATTERN_TYPES" :key="type" :value="type">
-                  {{ t(`effect.pattern${type[0].toUpperCase()}${type.slice(1)}`) }}
-                </option>
-              </select>
-            </label>
-            <NumberField
-              v-model="effect.params.patternSize"
-              :label="t('effect.patternSize')"
-              :min="2"
-              :max="200"
-              suffix="px"
-            />
-            <NumberField
-              v-if="effect.params.patternType === 'stripes' || effect.params.patternType === 'grid'"
-              v-model="effect.params.patternAngle"
-              :label="t('effect.angle')"
-              :min="0"
-              :max="360"
-              suffix="°"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.colorEnd') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <p class="effect-note">{{ t('effect.patternNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'extrude'">
-            <NumberField
-              v-model="effect.params.depth"
-              :label="t('effect.depth')"
-              :min="1"
-              :max="120"
-              :integer="true"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.angle"
-              :label="t('effect.angle')"
-              :min="0"
-              :max="360"
-              suffix="°"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.colorEnd') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <p class="effect-note">{{ t('effect.extrudeNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'dropShadow'">
-            <NumberField
-              v-model="effect.params.x"
-              :label="t('effect.offsetX')"
-              :min="-500"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.y"
-              :label="t('effect.offsetY')"
-              :min="-500"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.blur"
-              :label="t('effect.blurRadius')"
-              :min="0"
-              :max="500"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.layers"
-              :label="t('effect.layers')"
-              :min="1"
-              :max="6"
-              :integer="true"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <p class="effect-note">{{ t('effect.dropShadowNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'emboss'">
-            <NumberField
-              v-model="effect.params.angle"
-              :label="t('effect.angle')"
-              :min="0"
-              :max="360"
-              suffix="°"
-            />
-            <NumberField
-              v-model="effect.params.depth"
-              :label="t('effect.distance')"
-              :min="1"
-              :max="120"
-              :integer="true"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.blur"
-              :label="t('effect.blurRadius')"
-              :min="0"
-              :max="100"
-              suffix="px"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.highlightColor') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.shadowColor') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <p class="effect-note">{{ t('effect.embossNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'multiStroke'">
-            <NumberField
-              v-model="effect.params.layers"
-              :label="t('effect.layers')"
-              :min="1"
-              :max="4"
-              :integer="true"
-            />
-            <NumberField
-              v-model="effect.params.width"
-              :label="t('effect.width')"
-              :min="1"
-              :max="30"
-              suffix="px"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.colorEnd') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <label class="effect-check">
-              <input v-model="effect.params.hollow" type="checkbox">
-              <span>{{ t('effect.hollow') }}</span>
-            </label>
-            <p class="effect-note">{{ t('effect.multiStrokeNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'chromatic'">
-            <NumberField
-              v-model="effect.params.x"
-              :label="t('effect.offsetX')"
-              :min="-100"
-              :max="100"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.y"
-              :label="t('effect.offsetY')"
-              :min="-100"
-              :max="100"
-              suffix="px"
-            />
-            <NumberField
-              v-model="effect.params.blur"
-              :label="t('effect.blurRadius')"
-              :min="0"
-              :max="100"
-              suffix="px"
-            />
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.color') }}</span>
-              <RgbaPicker v-model="effect.params.color" />
-            </div>
-            <div class="color-field">
-              <span class="param-label">{{ t('effect.colorEnd') }}</span>
-              <RgbaPicker v-model="effect.params.colorEnd" />
-            </div>
-            <p class="effect-note">{{ t('effect.chromaticNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'blend'">
-            <label class="effect-select-field">
-              <span class="param-label">{{ t('effect.blendMode') }}</span>
-              <select v-model="effect.params.blendMode">
-                <option v-for="mode in BLEND_MODES" :key="mode" :value="mode">{{ mode }}</option>
-              </select>
-            </label>
-            <p class="effect-note">{{ t('effect.blendNote') }}</p>
-          </template>
-
-          <template v-else-if="effect.kind === 'grade'">
-            <RangeField
-              v-model="effect.params.brightness"
-              :label="t('effect.brightness')"
-              :min="0"
-              :max="3"
-              :step="0.05"
-              :wheel-step="0.05"
-            />
-            <RangeField
-              v-model="effect.params.contrast"
-              :label="t('effect.contrast')"
-              :min="0"
-              :max="3"
-              :step="0.05"
-              :wheel-step="0.05"
-            />
-            <RangeField
-              v-model="effect.params.saturate"
-              :label="t('effect.saturate')"
-              :min="0"
-              :max="3"
-              :step="0.05"
-              :wheel-step="0.05"
-            />
-            <RangeField
-              v-model="effect.params.hue"
-              :label="t('effect.hue')"
-              :min="-180"
-              :max="180"
-              :step="1"
-              unit="°"
-            />
-            <RangeField
-              v-model="effect.params.sepia"
-              :label="t('effect.sepia')"
-              :min="0"
-              :max="1"
-              :step="0.01"
-              :wheel-step="0.01"
-            />
-            <RangeField
-              v-model="effect.params.grayscale"
-              :label="t('effect.grayscale')"
-              :min="0"
-              :max="1"
-              :step="0.01"
-              :wheel-step="0.01"
-            />
-            <p class="effect-note">{{ t('effect.gradeNote') }}</p>
-          </template>
-        </div>
+        <EffectParams v-show="isExpanded(effect.id)" :effect="effect" />
       </li>
     </ul>
 
@@ -882,13 +412,13 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 
 <style scoped>
 .add-select {
-  max-width: 112px;
+  max-width: 118px;
   padding: 4px 6px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   cursor: pointer;
 }
 
@@ -896,10 +426,9 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
   display: none;
 }
 
-.effect-order-hint,
-.effect-note {
+.effect-order-hint {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -910,7 +439,7 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 .effect-empty {
   margin-bottom: 8px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
 }
 
 .effect-list {
@@ -954,6 +483,8 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 }
 
 .drag-handle {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   padding: 0 2px;
   color: var(--muted);
@@ -991,7 +522,7 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   text-align: left;
   cursor: pointer;
 }
@@ -1044,7 +575,7 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
   max-width: 100%;
   min-width: 0;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   line-height: 1.4;
 }
 
@@ -1076,8 +607,8 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -1110,12 +641,12 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 }
 
 .effect-menu-list button {
-  padding: 5px 8px;
+  padding: 6px 9px;
   border: none;
   border-radius: 4px;
   background: transparent;
   color: var(--text);
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   text-align: left;
   cursor: pointer;
 }
@@ -1135,57 +666,13 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
   cursor: not-allowed;
 }
 
-.effect-params {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px 10px;
-  margin-top: 6px;
-}
-
-.color-field,
-.effect-select-field {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.effect-select-field select {
-  padding: 4px 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.param-label {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-}
-
-.effect-check {
-  grid-column: 1 / -1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-
-.effect-note {
-  grid-column: 1 / -1;
-}
-
 .clear-effects {
   margin-top: 8px;
-  padding: 3px 0;
+  padding: 4px 0;
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   text-align: left;
   cursor: pointer;
 }

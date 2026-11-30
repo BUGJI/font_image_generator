@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { readStorage, writeStorage } from '@/lib/storage'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -18,12 +19,8 @@ const STORAGE_PREFIX = 'fontgen.section.'
 function readOpen() {
   if (!props.collapsible) return true
   if (props.storageKey) {
-    try {
-      const saved = localStorage.getItem(STORAGE_PREFIX + props.storageKey)
-      if (saved === '0' || saved === '1') return saved === '1'
-    } catch {
-      /* 忽略存储不可用 */
-    }
+    const saved = readStorage(STORAGE_PREFIX + props.storageKey)
+    if (saved === '0' || saved === '1') return saved === '1'
   }
   return props.defaultOpen
 }
@@ -32,11 +29,7 @@ const open = ref(readOpen())
 
 watch(open, value => {
   if (!props.collapsible || !props.storageKey) return
-  try {
-    localStorage.setItem(STORAGE_PREFIX + props.storageKey, value ? '1' : '0')
-  } catch {
-    /* 忽略存储配额或隐私模式错误 */
-  }
+  writeStorage(STORAGE_PREFIX + props.storageKey, value ? '1' : '0')
 })
 </script>
 
@@ -94,11 +87,12 @@ watch(open, value => {
   gap: 6px;
   flex: 1;
   min-width: 0;
+  min-height: 24px;
   padding: 0;
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 500;
   text-align: left;
 }
@@ -124,7 +118,7 @@ watch(open, value => {
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }

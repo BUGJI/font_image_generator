@@ -4,6 +4,8 @@ import AppSettings from '@/components/AppSettings.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import Splitter from '@/views/Splitter.vue'
 import { useSettings, type ThemeMode } from '@/composables/useSettings'
+import { dismissToast } from '@/composables/useToast'
+import { writeStorage } from '@/lib/storage'
 import { useI18n } from '@/i18n'
 import ConfirmHost from '@/components/ConfirmHost.vue'
 
@@ -27,7 +29,7 @@ watch(themeMode, mode => applyThemeMode(mode))
 function applyTheme(dark: boolean) {
   isDark.value = dark
   document.documentElement.classList.toggle('dark', dark)
-  localStorage.setItem('theme', dark ? 'dark' : 'light')
+  writeStorage('theme', dark ? 'dark' : 'light')
 }
 
 function applyThemeMode(mode: ThemeMode) {
@@ -51,6 +53,12 @@ function toggleTheme() {
 
 function onSystemThemeChange(event: MediaQueryListEvent) {
   if (themeMode.value === 'system') applyTheme(event.matches)
+}
+
+function openSettings() {
+  // 打开模态层时收起旧 toast，避免它盖在弹窗上
+  dismissToast()
+  settingsOpen.value = true
 }
 
 function minimize() {
@@ -92,13 +100,13 @@ onUnmounted(() => {
         <span class="app-title">{{ t('app.title') }}</span>
       </div>
       <div class="titlebar-controls">
-        <button class="tb-btn" :title="t('titlebar.settings')" :aria-label="t('titlebar.settings')" @click="settingsOpen = true">
+        <button class="tb-btn" :title="t('titlebar.settings')" :aria-label="t('titlebar.settings')" @click="openSettings">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-        <button class="tb-btn" :title="t('titlebar.toggleTheme')" :aria-label="t('titlebar.toggleTheme')" :aria-pressed="isDark" @click="toggleTheme">
+        <button class="tb-btn" :title="t('titlebar.toggleThemeHint')" :aria-label="t('titlebar.toggleTheme')" :aria-pressed="isDark" @click="toggleTheme">
           <svg v-if="!isDark" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <circle cx="12" cy="12" r="4"></circle>
             <line x1="12" y1="2" x2="12" y2="4"></line>

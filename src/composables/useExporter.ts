@@ -1,5 +1,4 @@
 import { computed, nextTick, reactive, ref, type ComputedRef, type Ref } from 'vue'
-import JSZip from 'jszip'
 import { toCanvas } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
@@ -40,6 +39,35 @@ export function useExporter(params: ExporterParams) {
   })
 
   const canCancel = computed(() => exportProgress.active && exportProgress.phase === 'render')
+
+  function collectItems() {
+    const indices = params.saveIndices()
+    return indices.map(index => ({ index, tag: params.tags.value[index] }))
+  }
+
+  function beginProgress(total: number) {
+    exportProgress.active = true
+    exportProgress.done = 0
+    exportProgress.total = total
+    exportProgress.phase = 'render'
+    setTaskbarProgress(0)
+  }
+
+  function endProgress() {
+    exportProgress.active = false
+    exportProgress.done = 0
+    exportProgress.phase = 'render'
+    cancelRequested.value = false
+    clearTaskbarProgress()
+  }
+
+  function setTaskbarProgress(value: number, mode?: 'normal' | 'indeterminate') {
+    window.electronAPI?.setExportProgress?.(value, mode)
+  }
+
+  function clearTaskbarProgress() {
+    window.electronAPI?.setExportProgress?.(-1)
+  }
 
   const exportProgressView = computed(() => {
     if (!exportProgress.active) return null
@@ -157,8 +185,7 @@ export function useExporter(params: ExporterParams) {
       const dir = folder.path
       if (!dir) return
 
-      const indices = params.saveIndices()
-      const items = indices.map(index => ({ index, tag: params.tags.value[index] }))
+      const items = collectItems()
       const timestamp = formatTimestamp()
       const conflictMode = fileConflictMode.value
       const used = new Set<string>()
@@ -168,10 +195,7 @@ export function useExporter(params: ExporterParams) {
       let rendered = 0
       let canceled = false
 
-      exportProgress.active = true
-      exportProgress.done = 0
-      exportProgress.total = items.length
-      exportProgress.phase = 'render'
+      beginProgress(items.length)
 
       // 每批只发一次 IPC，避免几百张图产生几百次进程间往返
       for (let offset = 0; offset < items.length; offset += SAVE_BATCH_SIZE) {
@@ -189,6 +213,7 @@ export function useExporter(params: ExporterParams) {
           const img = await renderImage(tag, index, timestamp)
           rendered++
           exportProgress.done = rendered
+          setTaskbarProgress(rendered / Math.max(1, items.length))
           const name = uniqueName(img.name, used)
           used.add(name)
           files.push({ name, data: new Uint8Array(await img.blob.arrayBuffer()) })
@@ -218,10 +243,7 @@ export function useExporter(params: ExporterParams) {
       console.error(err)
       params.notify(t('status.saveFailed'), { tone: 'error' })
     } finally {
-      exportProgress.active = false
-      exportProgress.done = 0
-      exportProgress.phase = 'render'
-      cancelRequested.value = false
+      endProgress()
       saving.value = false
     }
   }
@@ -235,16 +257,14 @@ export function useExporter(params: ExporterParams) {
     saving.value = true
     cancelRequested.value = false
     try {
-      const indices = params.saveIndices()
-      const items = indices.map(index => ({ index, tag: params.tags.value[index] }))
+      const items = collectItems()
       const timestamp = formatTimestamp()
       const used = new Set<string>()
+      // JSZip 只在打包 ZIP 时加载，避免首屏解析不必要的代码
+      const { default: JSZip } = await import('jszip')
       const zip = new JSZip()
 
-      exportProgress.active = true
-      exportProgress.done = 0
-      exportProgress.total = items.length
-      exportProgress.phase = 'render'
+      beginProgress(items.length)
 
       for (let i = 0; i < items.length; i++) {
         if (cancelRequested.value) {
@@ -257,12 +277,14 @@ export function useExporter(params: ExporterParams) {
         used.add(name)
         zip.file(name, await img.blob.arrayBuffer())
         exportProgress.done = i + 1
+        setTaskbarProgress((i + 1) / Math.max(1, items.length))
         await yieldToUi()
       }
 
       // 渲染完成，进入压缩阶段（压缩本身不可中断）
       exportProgress.phase = 'zip'
       exportProgress.done = items.length
+      setTaskbarProgress(0, 'indeterminate')
 
       const content = await zip.generateAsync({ type: 'blob' })
       const zipName = `font-images-${formatTimestamp()}.zip`
@@ -272,19 +294,16 @@ export function useExporter(params: ExporterParams) {
         if (!result || result.canceled) {
           return
         }
-        params.notify(t('status.zipSaved', { count: indices.length, path: result.path ?? '' }), { tone: 'success' })
+        params.notify(t('status.zipSaved', { count: items.length, path: result.path ?? '' }), { tone: 'success' })
       } else {
         downloadBlob(content, zipName)
-        params.notify(t('status.zipGenerated', { count: indices.length }), { tone: 'success' })
+        params.notify(t('status.zipGenerated', { count: items.length }), { tone: 'success' })
       }
     } catch (err) {
       console.error(err)
       params.notify(t('status.generateFailed'), { tone: 'error' })
     } finally {
-      exportProgress.active = false
-      exportProgress.done = 0
-      exportProgress.phase = 'render'
-      cancelRequested.value = false
+      endProgress()
       saving.value = false
     }
   }
@@ -297,6 +316,7 @@ export function useExporter(params: ExporterParams) {
       return
     }
     saving.value = true
+    setTaskbarProgress(0, 'indeterminate')
     try {
       const index = params.getActiveIndex() % count
       const tag = params.tags.value[index]
@@ -309,6 +329,7 @@ export function useExporter(params: ExporterParams) {
       params.notify(t('status.copyFailed'), { tone: 'error' })
     } finally {
       saving.value = false
+      clearTaskbarProgress()
     }
   }
 

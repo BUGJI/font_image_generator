@@ -15,7 +15,7 @@ import {
   isLetterEffectActive,
   type LetterEffect
 } from '@/lib/letterEffects'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 
 const { t } = useI18n()
 const { style } = useSplitterContext()
@@ -48,7 +48,7 @@ const seedScopeOptions = computed(() => [
 ])
 
 interface LetterPreset {
-  labelKey: string
+  labelKey: MessageKey
   params: Partial<LetterEffect>
 }
 
@@ -194,7 +194,12 @@ function resetLetterEffect() {
         :aria-label="t('letter.reset')"
         :disabled="isDefault"
         @click="resetLetterEffect"
-      >↺</button>
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.5 3.5v4h4"></path>
+          <path d="M4.6 7.5a4.5 4.5 0 1 1 .1 3.2"></path>
+        </svg>
+      </button>
     </template>
 
     <div class="letter-options">
@@ -441,16 +446,17 @@ function resetLetterEffect() {
 
 .preset-label {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .preset-btn {
+  min-height: 24px;
   padding: 3px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   cursor: pointer;
 }
@@ -469,7 +475,7 @@ function resetLetterEffect() {
 
 .letter-hint {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -502,18 +508,18 @@ function resetLetterEffect() {
 }
 
 .letter-select-field select {
-  padding: 4px 6px;
+  padding: 5px 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   cursor: pointer;
 }
 
 .param-label {
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
 }
 
 .palette-editor {
@@ -561,27 +567,5 @@ function resetLetterEffect() {
   align-self: flex-start;
 }
 
-.section-reset {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.9rem;
-  line-height: 1;
-  cursor: pointer;
-}
 
-.section-reset:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.section-reset:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
 </style>
