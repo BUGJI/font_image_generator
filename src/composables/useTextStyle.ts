@@ -17,6 +17,11 @@ import {
   type EffectKind,
   type TextEffect
 } from '@/lib/effects'
+import {
+  letterEffectExtraBounds,
+  sanitizeLetterEffect,
+  type LetterEffect
+} from '@/lib/letterEffects'
 import { clampFontSize, clampScale, type ImageOptions } from '@/composables/useImageOptions'
 
 interface TextStyleParams {
@@ -29,6 +34,7 @@ interface TextStyleParams {
   saved?: {
     customCss?: unknown
     effects?: unknown
+    letterEffect?: unknown
     underline?: unknown
     strikethrough?: unknown
   } | null
@@ -42,11 +48,13 @@ export function useTextStyle(params: TextStyleParams) {
     saved && typeof saved.customCss === 'string' ? saved.customCss : ''
   )
   const effects = ref<TextEffect[]>(sanitizeEffects(saved?.effects))
+  const letterEffect = ref<LetterEffect>(sanitizeLetterEffect(saved?.letterEffect))
   const underline = ref(saved?.underline === true)
   const strikethrough = ref(saved?.strikethrough === true)
 
   // 效果参数是嵌套对象，统一在这里触发越界检查，UI 只负责改值
   watch(effects, () => params.onChange?.(), { deep: true })
+  watch(letterEffect, () => params.onChange?.(), { deep: true })
 
   const parsedCustomCss = computed(() => parseCustomCss(customFontStyle.value))
   const customDecls = computed(() => parseRawCssDeclarations(customFontStyle.value))
@@ -117,6 +125,18 @@ export function useTextStyle(params: TextStyleParams) {
     if (resolved.textStroke) style['-webkit-text-stroke'] = resolved.textStroke
     if (resolved.textShadow) style['text-shadow'] = resolved.textShadow
     if (resolved.filter) style.filter = resolved.filter
+    if (resolved.backgroundImage) {
+      style['background-image'] = resolved.backgroundImage
+      if (resolved.backgroundSize) style['background-size'] = resolved.backgroundSize
+      style['-webkit-background-clip'] = 'text'
+      style['background-clip'] = 'text'
+      // 填充被强制透明后，下划线/删除线默认继承 currentColor 会一起消失，改用填充起始色
+      if (deco.length > 0) {
+        const start = /#[0-9a-f]{6,8}/i.exec(resolved.backgroundImage)?.[0]
+        if (start) style['text-decoration-color'] = start
+      }
+    }
+    if (resolved.mixBlendMode) style['mix-blend-mode'] = resolved.mixBlendMode
     if (resolved.color) style.color = resolved.color
 
     // 自定义 transform 覆盖效果器生成的 transform；transform: none 表示显式关闭
@@ -156,6 +176,14 @@ export function useTextStyle(params: TextStyleParams) {
     if (resolved.textStroke && (keys.has('-webkit-text-stroke') || keys.has('text-stroke'))) {
       conflicts.push('-webkit-text-stroke')
     }
+    if (resolved.backgroundImage) {
+      if (keys.has('background-image')) conflicts.push('background-image')
+      if (keys.has('background-size')) conflicts.push('background-size')
+      if (keys.has('background-clip') || keys.has('-webkit-background-clip')) {
+        conflicts.push('background-clip')
+      }
+    }
+    if (resolved.mixBlendMode && keys.has('mix-blend-mode')) conflicts.push('mix-blend-mode')
     if (resolved.transform && keys.has('transform')) conflicts.push('transform')
     return conflicts
   })
@@ -167,7 +195,9 @@ export function useTextStyle(params: TextStyleParams) {
   const generatedCss = computed(() => resolvedEffectsToCss(resolvedEffects.value))
 
   function getTextExtraBounds() {
-    return computeTextExtraBounds(previewTextStyle.value)
+    const base = computeTextExtraBounds(previewTextStyle.value)
+    const letter = letterEffectExtraBounds(letterEffect.value, fontSize.value)
+    return { x: base.x + letter.x, y: base.y + letter.y }
   }
 
   function toggleDecoration(kind: 'underline' | 'strikethrough') {
@@ -212,6 +242,7 @@ export function useTextStyle(params: TextStyleParams) {
   return {
     customFontStyle,
     effects,
+    letterEffect,
     underline,
     strikethrough,
     fontSize,

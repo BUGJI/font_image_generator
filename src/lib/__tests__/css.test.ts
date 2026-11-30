@@ -59,4 +59,11 @@ describe('css helpers', () => {
     expect(computeTextExtraBounds({ 'text-shadow': '-5px 2px 1px #000' }))
       .toEqual({ x: 6, y: 3 })
   })
+
+  it('adds drop-shadow offsets to overflow bounds', () => {
+    expect(computeTextExtraBounds({ filter: 'drop-shadow(6px -4px 5px #000)' }))
+      .toEqual({ x: 11, y: 9 })
+    expect(computeTextExtraBounds({ filter: 'blur(2px) drop-shadow(6px -4px 5px #000)' }))
+      .toEqual({ x: 13, y: 11 })
+  })
 })

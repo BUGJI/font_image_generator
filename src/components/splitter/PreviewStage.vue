@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import ExportBar from '@/components/ExportBar.vue'
+import LetterText from './LetterText.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
 import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
+import { isLetterEffectActive } from '@/lib/letterEffects'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const { image, style, tags, preview, exporter, exportCount } = useSplitterContext()
 
 const { options, getCanvasWidth, getCanvasHeight } = image
-const { previewRootStyle, previewTextStyle } = style
+const { previewRootStyle, previewTextStyle, letterEffect } = style
 const { items, selectedIndices, currentCharIndex, exportScope } = tags
 
 const {
   previewBox,
   previewText,
+  previewSeedKey,
   previewFilename,
   previewScale,
   previewInterval,
@@ -46,6 +49,55 @@ const {
   copyCurrentImage,
   requestCancelExport
 } = exporter
+
+// 相位动画只影响预览；导出始终使用 letterEffect 里的静态相位
+const phaseOffset = ref(0)
+let phaseFrame = 0
+let phaseLast = 0
+
+const animatingLetters = computed(() => (
+  items.value.length > 0
+  && isLetterEffectActive(letterEffect.value)
+  && letterEffect.value.animate
+  && (letterEffect.value.motion === 'wave' || letterEffect.value.colorMode === 'rainbow')
+))
+
+const displayLetterEffect = computed(() => {
+  if (phaseOffset.value === 0) return letterEffect.value
+  return {
+    ...letterEffect.value,
+    phase: (letterEffect.value.phase + phaseOffset.value) % 360
+  }
+})
+
+function phaseTick(now: number) {
+  phaseFrame = 0
+  if (!animatingLetters.value) {
+    phaseOffset.value = 0
+    return
+  }
+  if (!phaseLast) phaseLast = now
+  const delta = Math.min(100, now - phaseLast)
+  phaseLast = now
+  // 60°/s，约 6 秒走完一个完整周期
+  phaseOffset.value = (phaseOffset.value + delta * 0.06) % 360
+  phaseFrame = requestAnimationFrame(phaseTick)
+}
+
+watch(animatingLetters, animate => {
+  if (animate) {
+    phaseLast = 0
+    if (!phaseFrame) phaseFrame = requestAnimationFrame(phaseTick)
+  } else {
+    if (phaseFrame) cancelAnimationFrame(phaseFrame)
+    phaseFrame = 0
+    phaseOffset.value = 0
+  }
+}, { immediate: true })
+
+onUnmounted(() => {
+  if (phaseFrame) cancelAnimationFrame(phaseFrame)
+})
 
 function setPreviewBox(el: unknown) {
   previewBox.value = el instanceof HTMLElement ? el : null
@@ -202,10 +254,19 @@ function resetTextPosition() {
             @pointercancel="endTextDrag"
             @lostpointercapture="endTextDrag"
             @dblclick="resetTextPosition"
-          >{{ previewText }}</div>
+          >
+            <LetterText
+              :text="previewText"
+              :effect="displayLetterEffect"
+              :seed-key="previewSeedKey"
+            />
+          </div>
         </div>
       </div>
       <p v-if="items.length === 0" class="stage-empty">{{ t('splitter.emptyPreview') }}</p>
+      <span v-if="animatingLetters" class="animate-badge" role="status">
+        {{ t('letter.previewBadge') }}
+      </span>
     </div>
 
     <button
@@ -417,6 +478,21 @@ function resetTextPosition() {
   font-size: 0.85rem;
   white-space: nowrap;
   transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.animate-badge {
+  position: absolute;
+  z-index: 4;
+  left: 12px;
+  bottom: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  white-space: nowrap;
   pointer-events: none;
 }
 

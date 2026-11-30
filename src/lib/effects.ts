@@ -1,28 +1,87 @@
 // 结构化文字效果：效果器只描述“要什么效果”，由 resolveEffects 统一合并成内联样式。
 // 同一通道（text-shadow / filter / transform）按列表顺序拼接，避免后写的效果覆盖先写的效果。
 
-export type EffectKind = 'shadow' | 'outline' | 'glow' | 'stroke' | 'blur' | 'perspective'
+export type GradientType = 'linear' | 'radial' | 'conic'
+export type PatternType = 'stripes' | 'dots' | 'checker' | 'grid'
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+
+export type EffectKind =
+  | 'shadow'
+  | 'outline'
+  | 'glow'
+  | 'stroke'
+  | 'blur'
+  | 'perspective'
+  | 'gradient'
+  | 'pattern'
+  | 'extrude'
+  | 'dropShadow'
+  | 'emboss'
+  | 'multiStroke'
+  | 'chromatic'
+  | 'blend'
+  | 'grade'
 
 export interface EffectParams {
-  // shadow
+  // shadow / dropShadow / chromatic
   x: number
   y: number
   blur: number
   repeat: number
-  // outline / stroke
+  // outline / stroke / multiStroke
   width: number
   // glow / blur
   radius: number
   layers: number
   // 共用颜色
   color: string
-  // stroke
+  // stroke / multiStroke
   hollow: boolean
   // perspective
   perspective: number
   rotateX: number
   rotateY: number
+  rotateZ: number
   skewX: number
+  scale: number
+  flipX: boolean
+  flipY: boolean
+  // gradient / extrude / emboss / pattern / chromatic
+  angle: number
+  colorEnd: string
+  // gradient
+  gradientType: GradientType
+  stopCount: number
+  colorMid: string
+  colorMid2: string
+  colorMid3: string
+  // pattern
+  patternType: PatternType
+  patternSize: number
+  patternAngle: number
+  // extrude / emboss
+  depth: number
+  // blend
+  blendMode: BlendMode
+  // grade
+  brightness: number
+  contrast: number
+  saturate: number
+  hue: number
+  sepia: number
+  grayscale: number
 }
 
 export interface TextEffect {
@@ -32,13 +91,39 @@ export interface TextEffect {
   params: EffectParams
 }
 
+export const GRADIENT_TYPES: GradientType[] = ['linear', 'radial', 'conic']
+export const PATTERN_TYPES: PatternType[] = ['stripes', 'dots', 'checker', 'grid']
+export const BLEND_MODES: BlendMode[] = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity'
+]
+
 export const EFFECT_KINDS: EffectKind[] = [
   'shadow',
   'outline',
   'glow',
   'stroke',
   'blur',
-  'perspective'
+  'perspective',
+  'gradient',
+  'pattern',
+  'extrude',
+  'dropShadow',
+  'emboss',
+  'multiStroke',
+  'chromatic',
+  'blend',
+  'grade'
 ]
 
 export const EFFECT_LABEL_KEYS: Record<EffectKind, string> = {
@@ -47,7 +132,16 @@ export const EFFECT_LABEL_KEYS: Record<EffectKind, string> = {
   glow: 'effect.glow',
   stroke: 'effect.stroke',
   blur: 'effect.blur',
-  perspective: 'effect.perspective'
+  perspective: 'effect.perspective',
+  gradient: 'effect.gradient',
+  pattern: 'effect.pattern',
+  extrude: 'effect.extrude',
+  dropShadow: 'effect.dropShadow',
+  emboss: 'effect.emboss',
+  multiStroke: 'effect.multiStroke',
+  chromatic: 'effect.chromatic',
+  blend: 'effect.blend',
+  grade: 'effect.grade'
 }
 
 export const MAX_EFFECTS = 30
@@ -65,7 +159,29 @@ const DEFAULT_PARAMS: EffectParams = {
   perspective: 300,
   rotateX: 0,
   rotateY: 0,
-  skewX: 0
+  rotateZ: 0,
+  skewX: 0,
+  scale: 1,
+  flipX: false,
+  flipY: false,
+  angle: 135,
+  colorEnd: '#00aaffff',
+  gradientType: 'linear',
+  stopCount: 2,
+  colorMid: '#ff5f6dff',
+  colorMid2: '#ffc371ff',
+  colorMid3: '#00ffffff',
+  patternType: 'stripes',
+  patternSize: 12,
+  patternAngle: 45,
+  depth: 12,
+  blendMode: 'normal',
+  brightness: 1,
+  contrast: 1,
+  saturate: 1,
+  hue: 0,
+  sepia: 0,
+  grayscale: 0
 }
 
 const KIND_DEFAULTS: Record<EffectKind, Partial<EffectParams>> = {
@@ -74,7 +190,40 @@ const KIND_DEFAULTS: Record<EffectKind, Partial<EffectParams>> = {
   glow: { radius: 20, layers: 1, color: '#00aaffff' },
   stroke: { width: 8, color: '#ffffffff', hollow: true },
   blur: { radius: 4 },
-  perspective: { perspective: 300, rotateX: 50, rotateY: 15, skewX: -15 }
+  perspective: {
+    perspective: 300,
+    rotateX: 50,
+    rotateY: 15,
+    rotateZ: 0,
+    skewX: -15,
+    scale: 1,
+    flipX: false,
+    flipY: false
+  },
+  gradient: {
+    gradientType: 'linear',
+    stopCount: 2,
+    angle: 135,
+    color: '#ffffffff',
+    colorMid: '#ff5f6dff',
+    colorMid2: '#ffc371ff',
+    colorMid3: '#00ffffff',
+    colorEnd: '#00aaffff'
+  },
+  pattern: {
+    patternType: 'stripes',
+    patternSize: 12,
+    patternAngle: 45,
+    color: '#ffffffff',
+    colorEnd: '#00000000'
+  },
+  extrude: { depth: 12, angle: 45, color: '#333333ff', colorEnd: '#333333ff' },
+  dropShadow: { x: 0, y: 6, blur: 12, layers: 1, color: '#00000080' },
+  emboss: { angle: 45, depth: 2, blur: 2, color: '#ffffffb3', colorEnd: '#00000080' },
+  multiStroke: { layers: 2, width: 2, color: '#ffffffff', colorEnd: '#00aaffff', hollow: true },
+  chromatic: { x: 3, y: 0, blur: 0, color: '#ff0000ff', colorEnd: '#00ffffff' },
+  blend: { blendMode: 'multiply' },
+  grade: { brightness: 1, contrast: 1, saturate: 1, hue: 0, sepia: 0, grayscale: 0 }
 }
 
 const HEX_COLOR = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i
@@ -103,9 +252,98 @@ function normalizeColor(value: unknown, fallback: string) {
   return `#${match[1].toLowerCase()}${(match[2] ?? 'ff').toLowerCase()}`
 }
 
+interface RgbaColor {
+  r: number
+  g: number
+  b: number
+  a: number
+}
+
+function parseHexColor(value: unknown): RgbaColor | null {
+  if (typeof value !== 'string') return null
+  const match = HEX_COLOR.exec(value.trim())
+  if (!match) return null
+  return {
+    r: parseInt(match[1].slice(0, 2), 16),
+    g: parseInt(match[1].slice(2, 4), 16),
+    b: parseInt(match[1].slice(4, 6), 16),
+    a: match[2] ? parseInt(match[2], 16) : 255
+  }
+}
+
+function channelToHex(value: number) {
+  return Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, '0')
+}
+
+/** 在两个带 alpha 的十六进制颜色之间插值，用于立体挤出的层间渐隐 */
+export function mixHexColor(from: string, to: string, t: number) {
+  const a = parseHexColor(from)
+  const b = parseHexColor(to)
+  if (!a || !b) return from
+  const k = Math.min(1, Math.max(0, t))
+  return `#${channelToHex(a.r + (b.r - a.r) * k)}${channelToHex(a.g + (b.g - a.g) * k)}${channelToHex(a.b + (b.b - a.b) * k)}${channelToHex(a.a + (b.a - a.a) * k)}`
+}
+
 /** 数字进 CSS 前统一裁掉多余小数，避免 3.0000000000000004px 这类输出 */
 function fmt(value: number) {
   return String(Math.round(value * 100) / 100)
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? value as T
+    : fallback
+}
+
+/** 多色标渐变：按 stopCount 取 2–5 个颜色，位置均匀分布 */
+function gradientStopList(p: EffectParams) {
+  const count = clampInteger(p.stopCount, 2, 5, 2)
+  const fallback = normalizeColor(p.color, '#ffffffff')
+  const middle = [p.colorMid, p.colorMid2, p.colorMid3]
+  const colors = [p.color, ...middle.slice(0, count - 2), p.colorEnd]
+  return colors.map((color, index) => {
+    const value = normalizeColor(color, fallback)
+    const position = (index / (count - 1)) * 100
+    return `${value} ${fmt(position)}%`
+  }).join(', ')
+}
+
+/** 图案填充：返回 background-image 和可选的 background-size */
+function resolvePattern(p: EffectParams): { image: string; size: string } {
+  const type = pickEnum(p.patternType, PATTERN_TYPES, 'stripes')
+  const size = clampNumber(p.patternSize, 2, 200, 12)
+  const angle = clampNumber(p.patternAngle, 0, 360, 45)
+  const first = normalizeColor(p.color, '#ffffffff')
+  const second = normalizeColor(p.colorEnd, '#00000000')
+  const line = Math.max(1, size * 0.18)
+
+  switch (type) {
+    case 'dots':
+      return {
+        image: `radial-gradient(circle at center, ${first} ${fmt(size * 0.22)}px, ${second} ${fmt(size * 0.24)}px)`,
+        size: `${fmt(size)}px ${fmt(size)}px`
+      }
+    case 'checker':
+      return {
+        image: `conic-gradient(${first} 25%, ${second} 0 50%, ${first} 0 75%, ${second} 0)`,
+        size: `${fmt(size)}px ${fmt(size)}px`
+      }
+    case 'grid':
+      return {
+        image: [
+          `linear-gradient(${second}, ${second})`,
+          `repeating-linear-gradient(${fmt(angle)}deg, ${first} 0 ${fmt(line)}px, transparent ${fmt(line)}px ${fmt(size)}px)`,
+          `repeating-linear-gradient(${fmt(angle + 90)}deg, ${first} 0 ${fmt(line)}px, transparent ${fmt(line)}px ${fmt(size)}px)`
+        ].join(', '),
+        size: ''
+      }
+    case 'stripes':
+    default:
+      return {
+        image: `repeating-linear-gradient(${fmt(angle)}deg, ${first} 0 ${fmt(size / 2)}px, ${second} ${fmt(size / 2)}px ${fmt(size)}px)`,
+        size: ''
+      }
+  }
 }
 
 export function createEffect(
@@ -210,6 +448,24 @@ export const EFFECT_RECIPES: EffectRecipe[] = [
       { kind: 'shadow', params: { x: -2, y: -2, blur: 3, color: '#ffffffb3', repeat: 1 } },
       { kind: 'shadow', params: { x: 2, y: 2, blur: 3, color: '#00000080', repeat: 1 } }
     ]
+  },
+  {
+    key: 'gold-3d',
+    labelKey: 'preset.gold3d',
+    hintKey: 'preset.gold3d.comment',
+    effects: [
+      { kind: 'gradient', params: { angle: 160, color: '#fff3b0ff', colorEnd: '#c98a00ff' } },
+      { kind: 'extrude', params: { depth: 18, angle: 45, color: '#8a5b00ff', colorEnd: '#4a2f00ff' } }
+    ]
+  },
+  {
+    key: 'gradient-outline',
+    labelKey: 'preset.gradientOutline',
+    hintKey: 'preset.gradientOutline.comment',
+    effects: [
+      { kind: 'gradient', params: { angle: 135, color: '#ff5f6dff', colorEnd: '#ffc371ff' } },
+      { kind: 'stroke', params: { width: 6, color: '#ffffffff', hollow: false } }
+    ]
   }
 ]
 
@@ -219,8 +475,10 @@ export function recipeEffects(key: string): TextEffect[] {
   return recipe.effects.map(effect => createEffect(effect.kind, effect.params))
 }
 
+export type EffectConflictChannel = 'text-stroke' | 'fill' | 'blend'
+
 export interface EffectConflict {
-  channel: 'text-stroke'
+  channel: EffectConflictChannel
   /** 被覆盖的效果 id，用于在对应卡片上显示警告 */
   effectId: string
   /** 最终生效的效果 id */
@@ -233,6 +491,9 @@ export interface ResolvedEffects {
   transform: string
   color: string
   textStroke: string
+  backgroundImage: string
+  backgroundSize: string
+  mixBlendMode: string
   bounds: { x: number; y: number }
   hasGeometryTransform: boolean
   conflicts: EffectConflict[]
@@ -242,7 +503,7 @@ export interface ResolvedEffects {
  * 合并效果列表：
  * - 数组靠前 = 文本阴影绘制在上层（与 CSS text-shadow 的层叠顺序一致）
  * - filter / transform 也按数组顺序拼接
- * - color / -webkit-text-stroke 是单值通道，后出现的效果生效；重复的描边会记录冲突
+ * - color / -webkit-text-stroke / background-image 是单值通道，后出现的效果生效；重复时记录冲突
  */
 export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
   const shadows: string[] = []
@@ -251,7 +512,12 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
   const conflicts: EffectConflict[] = []
   let color = ''
   let textStroke = ''
+  let backgroundImage = ''
+  let backgroundSize = ''
+  let mixBlendMode = ''
   const strokeIds: string[] = []
+  const fillIds: string[] = []
+  const blendIds: string[] = []
   let maxX = 0
   let maxY = 0
   let blurSum = 0
@@ -316,15 +582,151 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
         break
       }
       case 'perspective': {
-        if (p.rotateX || p.rotateY || p.skewX) {
+        const scale = clampNumber(p.scale, 0.1, 5, 1)
+        const hasTransform = p.rotateX || p.rotateY || p.rotateZ || p.skewX
+          || Math.abs(scale - 1) > 1e-4 || p.flipX || p.flipY
+        if (hasTransform) {
           const parts: string[] = []
           if (p.perspective > 0) parts.push(`perspective(${fmt(p.perspective)}px)`)
           if (p.rotateX) parts.push(`rotateX(${fmt(p.rotateX)}deg)`)
           if (p.rotateY) parts.push(`rotateY(${fmt(p.rotateY)}deg)`)
+          if (p.rotateZ) parts.push(`rotateZ(${fmt(p.rotateZ)}deg)`)
           if (p.skewX) parts.push(`skewX(${fmt(p.skewX)}deg)`)
+          if (Math.abs(scale - 1) > 1e-4) parts.push(`scale(${fmt(scale)})`)
+          if (p.flipX) parts.push('scaleX(-1)')
+          if (p.flipY) parts.push('scaleY(-1)')
           transforms.push(parts.join(' '))
           hasGeometryTransform = true
         }
+        break
+      }
+      case 'gradient': {
+        fillIds.push(effect.id)
+        const type = pickEnum(p.gradientType, GRADIENT_TYPES, 'linear')
+        const angle = clampNumber(p.angle, 0, 360, 135)
+        const stops = gradientStopList(p)
+        if (type === 'radial') {
+          backgroundImage = `radial-gradient(circle at center, ${stops})`
+        } else if (type === 'conic') {
+          backgroundImage = `conic-gradient(from ${fmt(angle)}deg, ${stops})`
+        } else {
+          backgroundImage = `linear-gradient(${fmt(angle)}deg, ${stops})`
+        }
+        backgroundSize = ''
+        break
+      }
+      case 'pattern': {
+        fillIds.push(effect.id)
+        const pattern = resolvePattern(p)
+        backgroundImage = pattern.image
+        backgroundSize = pattern.size
+        break
+      }
+      case 'extrude': {
+        const depth = clampInteger(p.depth, 1, 120, 12)
+        const angle = clampNumber(p.angle, 0, 360, 45)
+        const rad = angle * Math.PI / 180
+        const dx = Math.cos(rad)
+        const dy = Math.sin(rad)
+        const start = normalizeColor(p.color, '#333333ff')
+        const end = normalizeColor(p.colorEnd, start)
+        let previous = ''
+        for (let i = 1; i <= depth; i++) {
+          // 按整数像素去重：深挤出时相邻层经常落在同一个像素上
+          const ox = Math.round(dx * i)
+          const oy = Math.round(dy * i)
+          const key = `${ox},${oy}`
+          if (key === previous) continue
+          previous = key
+          shadows.push(`${ox}px ${oy}px 0 ${mixHexColor(start, end, i / depth)}`)
+        }
+        maxX = Math.max(maxX, Math.abs(dx) * depth)
+        maxY = Math.max(maxY, Math.abs(dy) * depth)
+        break
+      }
+      case 'dropShadow': {
+        const x = clampNumber(p.x, -500, 500, 0)
+        const y = clampNumber(p.y, -500, 500, 6)
+        const blur = clampNumber(p.blur, 0, 500, 12)
+        const layers = clampInteger(p.layers, 1, 6, 1)
+        for (let i = 0; i < layers; i++) {
+          filters.push(`drop-shadow(${fmt(x)}px ${fmt(y)}px ${fmt(blur)}px ${p.color})`)
+        }
+        maxX = Math.max(maxX, Math.abs(x) + blur)
+        maxY = Math.max(maxY, Math.abs(y) + blur)
+        break
+      }
+      case 'emboss': {
+        const angle = clampNumber(p.angle, 0, 360, 45) * Math.PI / 180
+        const distance = clampInteger(p.depth, 1, 120, 2)
+        const blur = clampNumber(p.blur, 0, 100, 2)
+        const dx = Math.cos(angle) * distance
+        const dy = Math.sin(angle) * distance
+        const highlight = normalizeColor(p.color, '#ffffffb3')
+        const shadow = normalizeColor(p.colorEnd, '#00000080')
+        // 高光在受光侧，暗部在背光侧；列表顺序不透明时高光盖住暗部
+        shadows.push(`${fmt(-dx)}px ${fmt(-dy)}px ${fmt(blur)}px ${highlight}`)
+        shadows.push(`${fmt(dx)}px ${fmt(dy)}px ${fmt(blur)}px ${shadow}`)
+        maxX = Math.max(maxX, Math.abs(dx) + blur)
+        maxY = Math.max(maxY, Math.abs(dy) + blur)
+        break
+      }
+      case 'multiStroke': {
+        const layers = clampInteger(p.layers, 1, 4, 2)
+        const width = clampNumber(p.width, 1, 30, 2)
+        const inner = normalizeColor(p.color, '#ffffffff')
+        const outer = normalizeColor(p.colorEnd, inner)
+        const dirs = [
+          [-1, -1], [0, -1], [1, -1],
+          [-1, 0], [1, 0],
+          [-1, 1], [0, 1], [1, 1]
+        ]
+        // 内层先写、外层后写：内层在上，外层只露出最外圈
+        for (let i = 1; i <= layers; i++) {
+          const radius = width * i
+          const layerColor = mixHexColor(inner, outer, layers > 1 ? (i - 1) / (layers - 1) : 0)
+          for (const [dx, dy] of dirs) {
+            shadows.push(`${fmt(dx * radius)}px ${fmt(dy * radius)}px 0 ${layerColor}`)
+          }
+        }
+        color = p.hollow ? 'transparent' : ''
+        maxX = Math.max(maxX, width * layers)
+        maxY = Math.max(maxY, width * layers)
+        break
+      }
+      case 'chromatic': {
+        const x = clampNumber(p.x, -100, 100, 3)
+        const y = clampNumber(p.y, -100, 100, 0)
+        const blur = clampNumber(p.blur, 0, 100, 0)
+        const left = normalizeColor(p.color, '#ff0000ff')
+        const right = normalizeColor(p.colorEnd, '#00ffffff')
+        shadows.push(`${fmt(-x)}px ${fmt(-y)}px ${fmt(blur)}px ${left}`)
+        shadows.push(`${fmt(x)}px ${fmt(y)}px ${fmt(blur)}px ${right}`)
+        maxX = Math.max(maxX, Math.abs(x) + blur)
+        maxY = Math.max(maxY, Math.abs(y) + blur)
+        break
+      }
+      case 'blend': {
+        const mode = pickEnum(p.blendMode, BLEND_MODES, 'normal')
+        if (mode !== 'normal') {
+          blendIds.push(effect.id)
+          mixBlendMode = mode
+        }
+        break
+      }
+      case 'grade': {
+        const brightness = clampNumber(p.brightness, 0, 3, 1)
+        const contrast = clampNumber(p.contrast, 0, 3, 1)
+        const saturate = clampNumber(p.saturate, 0, 3, 1)
+        const hue = clampNumber(p.hue, -180, 180, 0)
+        const sepia = clampNumber(p.sepia, 0, 1, 0)
+        const grayscale = clampNumber(p.grayscale, 0, 1, 0)
+        if (Math.abs(brightness - 1) > 1e-4) filters.push(`brightness(${fmt(brightness)})`)
+        if (Math.abs(contrast - 1) > 1e-4) filters.push(`contrast(${fmt(contrast)})`)
+        if (Math.abs(saturate - 1) > 1e-4) filters.push(`saturate(${fmt(saturate)})`)
+        if (Math.abs(hue) > 1e-4) filters.push(`hue-rotate(${fmt(hue)}deg)`)
+        if (sepia > 0) filters.push(`sepia(${fmt(sepia)})`)
+        if (grayscale > 0) filters.push(`grayscale(${fmt(grayscale)})`)
         break
       }
     }
@@ -338,12 +740,34 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
     }
   }
 
+  // 渐变 / 图案填充共用 background-image 单值通道，后出现的覆盖前面的
+  if (fillIds.length > 1) {
+    const winnerId = fillIds[fillIds.length - 1]
+    for (const effectId of fillIds.slice(0, -1)) {
+      conflicts.push({ channel: 'fill', effectId, winnerId })
+    }
+  }
+
+  // 混合模式同样是单值通道，最后一个非 normal 的模式生效
+  if (blendIds.length > 1) {
+    const winnerId = blendIds[blendIds.length - 1]
+    for (const effectId of blendIds.slice(0, -1)) {
+      conflicts.push({ channel: 'blend', effectId, winnerId })
+    }
+  }
+
+  // 渐变 / 图案填充一旦存在就是最终填充：强制透明，让背景裁切到文字轮廓上
+  if (backgroundImage) color = 'transparent'
+
   return {
     textShadow: shadows.join(', '),
     filter: filters.join(' '),
     transform: transforms.join(' '),
     color,
     textStroke,
+    backgroundImage,
+    backgroundSize,
+    mixBlendMode,
     bounds: { x: maxX + blurSum, y: maxY + blurSum },
     hasGeometryTransform,
     conflicts
@@ -356,6 +780,13 @@ export function resolvedEffectsToCss(resolved: ResolvedEffects): string {
   if (resolved.textShadow) lines.push(`text-shadow: ${resolved.textShadow};`)
   if (resolved.filter) lines.push(`filter: ${resolved.filter};`)
   if (resolved.textStroke) lines.push(`-webkit-text-stroke: ${resolved.textStroke};`)
+  if (resolved.backgroundImage) {
+    lines.push(`background-image: ${resolved.backgroundImage};`)
+    if (resolved.backgroundSize) lines.push(`background-size: ${resolved.backgroundSize};`)
+    lines.push('-webkit-background-clip: text;')
+    lines.push('background-clip: text;')
+  }
+  if (resolved.mixBlendMode) lines.push(`mix-blend-mode: ${resolved.mixBlendMode};`)
   if (resolved.color) lines.push(`color: ${resolved.color};`)
   if (resolved.transform) lines.push(`transform: ${resolved.transform};`)
   return lines.join('\n')
@@ -405,7 +836,29 @@ export function sanitizeEffects(value: unknown): TextEffect[] {
       perspective: clampNumber(params.perspective, 0, 2000, fallback.perspective),
       rotateX: clampNumber(params.rotateX, -180, 180, fallback.rotateX),
       rotateY: clampNumber(params.rotateY, -180, 180, fallback.rotateY),
-      skewX: clampNumber(params.skewX, -180, 180, fallback.skewX)
+      rotateZ: clampNumber(params.rotateZ, -180, 180, fallback.rotateZ),
+      skewX: clampNumber(params.skewX, -180, 180, fallback.skewX),
+      scale: clampNumber(params.scale, 0.1, 5, fallback.scale),
+      flipX: typeof params.flipX === 'boolean' ? params.flipX : fallback.flipX,
+      flipY: typeof params.flipY === 'boolean' ? params.flipY : fallback.flipY,
+      angle: clampNumber(params.angle, 0, 360, fallback.angle),
+      colorEnd: normalizeColor(params.colorEnd, fallback.colorEnd),
+      gradientType: pickEnum(params.gradientType, GRADIENT_TYPES, fallback.gradientType),
+      stopCount: clampInteger(params.stopCount, 2, 5, fallback.stopCount),
+      colorMid: normalizeColor(params.colorMid, fallback.colorMid),
+      colorMid2: normalizeColor(params.colorMid2, fallback.colorMid2),
+      colorMid3: normalizeColor(params.colorMid3, fallback.colorMid3),
+      patternType: pickEnum(params.patternType, PATTERN_TYPES, fallback.patternType),
+      patternSize: clampNumber(params.patternSize, 2, 200, fallback.patternSize),
+      patternAngle: clampNumber(params.patternAngle, 0, 360, fallback.patternAngle),
+      depth: clampInteger(params.depth, 1, 120, fallback.depth),
+      blendMode: pickEnum(params.blendMode, BLEND_MODES, fallback.blendMode),
+      brightness: clampNumber(params.brightness, 0, 3, fallback.brightness),
+      contrast: clampNumber(params.contrast, 0, 3, fallback.contrast),
+      saturate: clampNumber(params.saturate, 0, 3, fallback.saturate),
+      hue: clampNumber(params.hue, -180, 180, fallback.hue),
+      sepia: clampNumber(params.sepia, 0, 1, fallback.sepia),
+      grayscale: clampNumber(params.grayscale, 0, 1, fallback.grayscale)
     }
     result.push(effect)
   }

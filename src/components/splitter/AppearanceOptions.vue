@@ -2,6 +2,7 @@
 import AdvancedCss from './AdvancedCss.vue'
 import EffectRack from './EffectRack.vue'
 import InspectorSection from './InspectorSection.vue'
+import LetterEffectsOptions from './LetterEffectsOptions.vue'
 import RgbaPicker from '@/components/RgbaPicker.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
@@ -26,6 +27,7 @@ const { updatePreview } = preview
       />
     </InspectorSection>
 
+    <LetterEffectsOptions />
     <EffectRack />
     <AdvancedCss />
   </div>

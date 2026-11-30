@@ -4,6 +4,7 @@ import TextPanel from '@/components/splitter/TextPanel.vue'
 import InspectorPanel from '@/components/splitter/InspectorPanel.vue'
 import PanelTabs from '@/components/splitter/PanelTabs.vue'
 import PreviewStage from '@/components/splitter/PreviewStage.vue'
+import LetterText from '@/components/splitter/LetterText.vue'
 import {
   INSPECTOR_TABS,
   INSPECTOR_TAB_STORAGE_KEY,
@@ -99,12 +100,21 @@ const persistence = useWorkspacePersistence(() => ({
   options: { ...image.options },
   customCss: style.customFontStyle.value,
   effects: style.effects.value,
+  letterEffect: style.letterEffect.value,
   underline: style.underline.value,
   strikethrough: style.strikethrough.value
 }))
 
 watch(
-  [tags.items, image.options, style.customFontStyle, style.effects, style.underline, style.strikethrough],
+  [
+    tags.items,
+    image.options,
+    style.customFontStyle,
+    style.effects,
+    style.letterEffect,
+    style.underline,
+    style.strikethrough
+  ],
   persistence.schedule,
   { deep: true }
 )
@@ -112,8 +122,8 @@ watch(
 // 首次加载时把 v1 数据写入 v2，避免一直停留在旧 key
 persistence.schedule()
 
-const { saving, exportText } = exporter
-const { previewRootStyle, previewTextStyle } = style
+const { saving, exportText, exportSeedKey } = exporter
+const { previewRootStyle, previewTextStyle, letterEffect } = style
 
 const isCompact = useMediaQuery('(max-width: 1279px)')
 const sideLeft = ref<HTMLElement | null>(null)
@@ -358,7 +368,13 @@ onUnmounted(() => {
     <!-- 隐藏导出节点 -->
     <div class="export-holder">
       <div ref="exportRoot" class="export-root" :style="previewRootStyle">
-        <div class="export-text" :style="previewTextStyle">{{ exportText }}</div>
+        <div class="export-text" :style="previewTextStyle">
+          <LetterText
+            :text="exportText"
+            :effect="letterEffect"
+            :seed-key="exportSeedKey"
+          />
+        </div>
       </div>
     </div>
   </section>

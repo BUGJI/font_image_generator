@@ -27,13 +27,16 @@ function stripPunctuation(value: string) {
   return value.replace(PUNCTUATION, '').trim()
 }
 
-function splitChars(raw: string, locale: string) {
+/** 按字素簇拆分并保留空白，供逐字渲染复用；组合字符、ZWJ emoji、旗帜都不会被拆坏 */
+export function splitGraphemes(raw: string, locale: string) {
   const segmenter = getSegmenter(locale, 'grapheme')
-  // 按字素簇拆分：组合字符、ZWJ emoji、旗帜都不会被拆坏
-  const segments = segmenter
+  return segmenter
     ? Array.from(segmenter.segment(raw), item => item.segment)
     : Array.from(raw)
-  return segments.filter(char => !/\s/.test(char))
+}
+
+function splitChars(raw: string, locale: string) {
+  return splitGraphemes(raw, locale).filter(char => !/\s/.test(char))
 }
 
 function splitWords(raw: string, locale: string) {

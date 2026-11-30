@@ -1,5 +1,6 @@
 import { onUnmounted } from 'vue'
 import type { TextEffect } from '@/lib/effects'
+import type { LetterEffect } from '@/lib/letterEffects'
 
 const WORKSPACE_KEY = 'splitter.workspace.v3'
 const LEGACY_WORKSPACE_KEYS = ['splitter.workspace.v2', 'splitter.workspace.v1']
@@ -11,6 +12,7 @@ export interface StoredWorkspace {
   options?: Record<string, unknown>
   customCss?: unknown
   effects?: unknown
+  letterEffect?: unknown
   underline?: unknown
   strikethrough?: unknown
 }
@@ -20,6 +22,7 @@ export interface WorkspaceSnapshot {
   options: Record<string, unknown>
   customCss: string
   effects: TextEffect[]
+  letterEffect: LetterEffect
   underline: boolean
   strikethrough: boolean
 }

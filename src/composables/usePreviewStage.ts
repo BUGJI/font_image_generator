@@ -40,6 +40,7 @@ export function usePreviewStage(params: PreviewStageParams) {
 
   const { previewBox } = params
   const previewText = ref('')
+  const previewSeedKey = ref('')
   const previewFilename = ref('-')
   const warningVisible = ref(false)
   const warningText = ref('')
@@ -73,6 +74,8 @@ export function usePreviewStage(params: PreviewStageParams) {
     const index = count > 0 ? params.currentIndex.value % count : 0
     const tag = count > 0 ? params.tags.value[index] : ''
     previewText.value = tag
+    // 和导出共用同一拼接规则，逐字随机在预览与成图之间保持一致
+    previewSeedKey.value = count > 0 ? `${index}:${tag}` : tag
     previewFilename.value = tag ? params.buildFilename(tag, index) : '-'
   }
 
@@ -387,6 +390,7 @@ export function usePreviewStage(params: PreviewStageParams) {
   return {
     previewBox,
     previewText,
+    previewSeedKey,
     previewFilename,
     previewScale,
     previewInterval,

@@ -125,6 +125,21 @@ export function parseFilterBlurRadius(value: string): number {
   return total
 }
 
+/** filter 中的 drop-shadow() 也会按偏移 + 模糊外扩 */
+export function parseFilterDropShadow(value: string): Array<{ x: number; y: number; blur: number }> {
+  const result: Array<{ x: number; y: number; blur: number }> = []
+  const pattern = /drop-shadow\(\s*(-?[\d.]+)(?:px)?\s+(-?[\d.]+)(?:px)?(?:\s+([\d.]+)(?:px)?)?/g
+  for (const match of String(value).matchAll(pattern)) {
+    const x = parseFloat(match[1])
+    const y = parseFloat(match[2])
+    const blur = match[3] ? parseFloat(match[3]) : 0
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      result.push({ x, y, blur: Number.isFinite(blur) ? blur : 0 })
+    }
+  }
+  return result
+}
+
 /** 从最终内联样式反推越界范围，效果器与自定义 CSS 共用同一套逻辑 */
 export function computeTextExtraBounds(style: Record<string, string>) {
   let x = 0
@@ -148,6 +163,11 @@ export function computeTextExtraBounds(style: Record<string, string>) {
         y = Math.max(y, width)
       }
     }
+  }
+
+  for (const shadow of parseFilterDropShadow(style.filter || '')) {
+    x = Math.max(x, Math.abs(shadow.x) + shadow.blur)
+    y = Math.max(y, Math.abs(shadow.y) + shadow.blur)
   }
 
   const blur = parseFilterBlurRadius(style.filter || '')
