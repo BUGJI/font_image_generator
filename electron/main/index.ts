@@ -8,6 +8,13 @@ import type { FileConflictMode } from '../shared/ipc'
 
 const isDev = !app.isPackaged
 
+// 开发时图标在 public/，打包后由 Vite 复制到 dist/
+function appAssetPath(file: string) {
+  return isDev
+    ? join(__dirname, '../../public', file)
+    : join(__dirname, '../../dist', file)
+}
+
 let mainWindow: BrowserWindow | null = null
 let windowMemoryEnabled = false
 let allowedFontPaths = new Set<string>()
@@ -121,6 +128,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     frame: false,
+    icon: appAssetPath('icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -189,6 +197,7 @@ if (!gotTheLock) {
   })
 
   app.whenReady().then(() => {
+    if (process.platform === 'darwin') app.dock?.setIcon(appAssetPath('icon.png'))
     configureMenu()
     createWindow()
 

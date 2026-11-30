@@ -83,7 +83,14 @@ onUnmounted(() => {
 <template>
   <div class="app">
     <header class="app-header">
-      <span class="app-title">{{ t('app.title') }}</span>
+      <div class="app-brand">
+        <svg class="app-logo" viewBox="0 0 1024 1024" aria-hidden="true">
+          <g transform="translate(512 512) scale(1.12) translate(-512 -512)">
+            <path fill="currentColor" d="M342 297 H682 V407 H452 V460 H622 V570 H452 V727 H342 Z" />
+          </g>
+        </svg>
+        <span class="app-title">{{ t('app.title') }}</span>
+      </div>
       <div class="titlebar-controls">
         <button class="tb-btn" :title="t('titlebar.settings')" :aria-label="t('titlebar.settings')" @click="settingsOpen = true">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -158,6 +165,20 @@ onUnmounted(() => {
   -webkit-app-region: drag;
   user-select: none;
   flex: none;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-logo {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--accent);
 }
 
 .app-title {

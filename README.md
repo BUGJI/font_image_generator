@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="design/logo/icon.svg" width="96" height="96" alt="Font Generate 图标" />
+</p>
+
 # 字体生成工具 (Font Image Generator)
 
 基于 **Electron + Vue 3 + Vite + TypeScript** 的桌面应用：将文本批量渲染为字体图片，支持按字符 / 单词 / 行拆分、加载系统字体、自定义 CSS 样式与多种导出格式。
@@ -52,6 +56,9 @@ npm test
 
 # 仅做类型检查
 npm run typecheck
+
+# 修改 design/logo/icon.svg 后重新生成图标 PNG（使用本机 Chrome / Edge）
+npm run icons
 ```
 
 打包产物输出到 `release/` 目录（如 `Font Generate Setup 1.0.0.exe`）。
@@ -127,7 +134,10 @@ font_generate/
 │   ├── preload/         # contextBridge 预加载
 │   └── shared/          # 主进程 / 渲染进程共用的 IPC 类型
 ├── shared/              # 两端共用的文件名清洗逻辑
-├── public/              # 静态资源（首屏主题恢复脚本）
+├── design/logo/         # 图标源文件（SVG）
+├── build/               # 打包用图标（由 npm run icons 生成）
+├── scripts/             # 图标生成脚本
+├── public/              # 静态资源（首屏主题恢复脚本、应用图标）
 ├── src/                 # 渲染进程
 │   ├── components/      # 设置、取色器、导出栏；splitter/ 下为文本、标签、字体、检查器、预览舞台；fields/ 下为表单控件
 │   ├── composables/     # 设置持久化、工作区、标签、字体、预览、导出与拆分器上下文

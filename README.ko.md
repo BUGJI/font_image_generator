@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="design/logo/icon.svg" width="96" height="96" alt="Font Generate 아이콘" />
+</p>
+
 # 폰트 생성 도구 (Font Image Generator)
 
 **Languages:** [简体中文](README.md) · [English](README.en.md) · [한국어](README.ko.md)
@@ -54,6 +58,9 @@ npm test
 
 # 타입 검사만 실행
 npm run typecheck
+
+# design/logo/icon.svg 수정 후 아이콘 PNG 다시 생성 (로컬 Chrome / Edge 사용)
+npm run icons
 ```
 
 빌드 산출물은 `release/` 디렉터리에 생성됩니다 (예: `Font Generate Setup 1.0.0.exe`).
@@ -133,7 +140,10 @@ font_generate/
 │   ├── preload/         # contextBridge 프리로드
 │   └── shared/          # 메인/렌더러가 공유하는 IPC 타입
 ├── shared/              # 두 프로세스가 공유하는 파일 이름 정리 로직
-├── public/              # 정적 자산 (첫 화면 테마 복원 스크립트)
+├── design/logo/         # 아이콘 원본 (SVG)
+├── build/               # 패키징용 아이콘 (npm run icons로 생성)
+├── scripts/             # 아이콘 렌더링 스크립트
+├── public/              # 정적 자산 (첫 화면 테마 복원 스크립트, 앱 아이콘)
 ├── src/                 # 렌더러 프로세스
 │   ├── components/      # 설정, 색상 선택기, 내보내기 바; splitter/는 텍스트·태그·글꼴·검사기·미리보기, fields/는 폼 컨트롤
 │   ├── composables/     # 설정 영속화, 작업 공간, 태그, 글꼴, 미리보기, 내보내기, 스플리터 컨텍스트

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Font Generate">
+  <title>Font Generate</title>
+  <g transform="translate(512 512) scale(1.12) translate(-512 -512)">
+    <path fill="currentColor" d="M342 297 H682 V407 H452 V460 H622 V570 H452 V727 H342 Z"/>
+  </g>
+  <g fill="currentColor" opacity="0.62">
+    <path d="M702 200 H852 V350 H816 V236 H702 Z"/>
+    <path d="M172 852 V702 H208 V816 H322 V852 Z"/>
+  </g>
+</svg>
