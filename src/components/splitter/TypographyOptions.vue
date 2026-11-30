@@ -6,6 +6,7 @@ import NumberField from '@/components/fields/NumberField.vue'
 import RangeField from '@/components/fields/RangeField.vue'
 import SegmentedControl from '@/components/fields/SegmentedControl.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
+import { showToast } from '@/composables/useToast'
 import {
   MAX_FONT_SIZE,
   MIN_FONT_SIZE,
@@ -72,18 +73,39 @@ function setFontSizeMode(value: string) {
 }
 
 function resetTypography() {
+  const previous = {
+    scale: options.scale,
+    fontSizeMode: options.fontSizeMode,
+    fontSize: options.fontSize,
+    letterSpacing: options.letterSpacing,
+    lineHeight: options.lineHeight
+  }
   options.scale = 1
   options.fontSizeMode = 'scale'
   options.fontSize = Math.round(getCanvasHeight() * 0.8)
   options.letterSpacing = 0
   options.lineHeight = 1.2
   updatePreview()
+  showToast(t('splitter.resetDone'), {
+    tone: 'info',
+    action: {
+      label: t('common.undo'),
+      handler: () => {
+        Object.assign(options, previous)
+        updatePreview()
+      }
+    }
+  })
 }
 </script>
 
 <template>
   <div class="typography-options">
-    <InspectorSection :title="t('splitter.font')">
+    <InspectorSection
+      :title="t('splitter.font')"
+      collapsible
+      storage-key="inspector.font"
+    >
       <FontPicker />
 
       <div class="field style-field">
@@ -133,7 +155,11 @@ function resetTypography() {
       </p>
     </InspectorSection>
 
-    <InspectorSection :title="t('splitter.typography')">
+    <InspectorSection
+      :title="t('splitter.typography')"
+      collapsible
+      storage-key="inspector.typography"
+    >
       <template #actions>
         <button
           type="button"

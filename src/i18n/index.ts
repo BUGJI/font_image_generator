@@ -18,13 +18,17 @@ const messages: Record<Locale, MessageRecord> = {
 
 const LOCALE_KEY = 'appLocale'
 
-function detectLocale(): Locale {
-  const saved = localStorage.getItem(LOCALE_KEY) as Locale | null
-  if (saved && SUPPORTED_LOCALES.includes(saved)) return saved
+function systemLocale(): Locale {
   const lang = (navigator.language || '').toLowerCase()
   if (lang.startsWith('zh')) return 'zh-CN'
   if (lang.startsWith('ko')) return 'ko'
   return 'en'
+}
+
+function detectLocale(): Locale {
+  const saved = localStorage.getItem(LOCALE_KEY) as Locale | null
+  if (saved && SUPPORTED_LOCALES.includes(saved)) return saved
+  return systemLocale()
 }
 
 const locale = ref<Locale>(detectLocale())
@@ -50,6 +54,11 @@ export function t(key: string, params?: Record<string, string | number>): string
   return str
 }
 
+/** 恢复为按系统语言自动选择的界面语言。 */
+export function resetLocale() {
+  locale.value = systemLocale()
+}
+
 export function useI18n() {
-  return { t, locale }
+  return { t, locale, resetLocale }
 }

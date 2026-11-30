@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import InspectorSection from './InspectorSection.vue'
 import NumberField from '@/components/fields/NumberField.vue'
 import RangeField from '@/components/fields/RangeField.vue'
@@ -10,10 +10,8 @@ import { showToast } from '@/composables/useToast'
 import {
   EFFECT_KINDS,
   EFFECT_LABEL_KEYS,
-  EFFECT_RECIPES,
   MAX_EFFECTS,
   type EffectKind,
-  type EffectRecipe,
   type TextEffect
 } from '@/lib/effects'
 import { useI18n } from '@/i18n'
@@ -26,8 +24,7 @@ const {
   addEffect,
   removeEffect,
   moveEffect,
-  duplicateEffect,
-  addRecipe
+  duplicateEffect
 } = style
 
 const kinds = EFFECT_KINDS
@@ -35,16 +32,19 @@ const labels = EFFECT_LABEL_KEYS
 const dragIndex = ref(-1)
 // 默认全部收起；新添加 / 复制的效果自动展开，避免一屏堆满参数
 const expandedIds = ref(new Set<string>())
+const listEl = ref<HTMLElement | null>(null)
+
+function revealEffect(id: string) {
+  void nextTick(() => {
+    const card = listEl.value?.querySelector<HTMLElement>(`[data-effect-id="${id}"]`)
+    card?.scrollIntoView({ block: 'nearest' })
+  })
+}
 
 const kindOptions = computed(() => kinds.map(kind => ({ kind, label: t(labels[kind]) })))
-const presetsOpen = ref(effects.value.length === 0)
 const atMax = computed(() => effects.value.length >= MAX_EFFECTS)
 const hasStroke = computed(() => effects.value.some(effect => effect.kind === 'stroke' && effect.enabled))
 const conflictIds = computed(() => new Set(effectConflicts.value.map(conflict => conflict.effectId)))
-
-watch(() => effects.value.length, length => {
-  if (length === 0) presetsOpen.value = true
-})
 
 function isExpanded(id: string) {
   return expandedIds.value.has(id)
@@ -67,7 +67,7 @@ function addFromMenu(kind: EffectKind) {
   const added = addEffect(kind)
   if (added) {
     expandedIds.value.add(added.id)
-    presetsOpen.value = false
+    revealEffect(added.id)
   }
 }
 
@@ -78,37 +78,6 @@ function addFromSelect(event: Event) {
   select.value = ''
 }
 
-function presetDisabled(recipe: EffectRecipe) {
-  return atMax.value
-    || (recipe.effects.some(effect => effect.kind === 'stroke') && hasStroke.value)
-}
-
-function applyPreset(key: string) {
-  const recipe = EFFECT_RECIPES.find(item => item.key === key)
-  if (!recipe) return
-  if (presetDisabled(recipe)) {
-    showToast(
-      t(recipe.effects.some(effect => effect.kind === 'stroke') && hasStroke.value
-        ? 'effect.strokeExists'
-        : 'effect.maxReached', { count: MAX_EFFECTS }),
-      { tone: 'warning' }
-    )
-    return
-  }
-  const result = addRecipe(key)
-  if (result.added.length === 0) {
-    showToast(t('effect.maxReached', { count: MAX_EFFECTS }), { tone: 'warning' })
-    return
-  }
-  result.added.forEach(effect => expandedIds.value.add(effect.id))
-  presetsOpen.value = false
-  if (result.truncated) {
-    showToast(t('effect.presetTruncated'), { tone: 'warning' })
-  } else if (recipe.hintKey) {
-    showToast(t(recipe.hintKey))
-  }
-}
-
 function duplicate(id: string) {
   const added = duplicateEffect(id)
   if (!added) {
@@ -116,6 +85,7 @@ function duplicate(id: string) {
     return
   }
   expandedIds.value.add(added.id)
+  revealEffect(added.id)
 }
 
 function remove(id: string) {
@@ -136,6 +106,7 @@ function remove(id: string) {
         const restore = { ...effect, params: { ...effect.params } }
         effects.value.splice(Math.min(index, effects.value.length), 0, restore)
         expandedIds.value.add(restore.id)
+        revealEffect(restore.id)
       }
     }
   })
@@ -258,33 +229,13 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 
     <p v-if="effects.length > 0" class="effect-order-hint">{{ t('effect.orderHint') }}</p>
 
-    <details
-      class="effect-presets"
-      :open="presetsOpen"
-      @toggle="presetsOpen = ($event.target as HTMLDetailsElement).open"
-    >
-      <summary>{{ t('effect.presets') }}</summary>
-      <div class="preset-chips">
-        <button
-          v-for="recipe in EFFECT_RECIPES"
-          :key="recipe.key"
-          type="button"
-          class="btn small preset-chip"
-          :disabled="presetDisabled(recipe)"
-          :title="recipe.hintKey ? t(recipe.hintKey) : undefined"
-          @click="applyPreset(recipe.key)"
-        >
-          {{ t(recipe.labelKey) }}
-        </button>
-      </div>
-    </details>
-
     <p v-if="effects.length === 0" class="effect-empty">{{ t('effect.empty') }}</p>
 
-    <ul v-else class="effect-list">
+    <ul v-else ref="listEl" class="effect-list">
       <li
         v-for="(effect, index) in effects"
         :key="effect.id"
+        :data-effect-id="effect.id"
         class="effect-card"
         :class="{
           disabled: !effect.enabled,
@@ -537,29 +488,6 @@ onUnmounted(() => document.removeEventListener('click', onDocumentClick))
 
 .effect-order-hint {
   margin-bottom: 6px;
-}
-
-.effect-presets {
-  margin-bottom: 8px;
-}
-
-.effect-presets summary {
-  color: var(--muted);
-  font-size: 0.72rem;
-  cursor: pointer;
-}
-
-.preset-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.preset-chip {
-  padding: 3px 7px;
-  font-size: 0.72rem;
 }
 
 .effect-empty {

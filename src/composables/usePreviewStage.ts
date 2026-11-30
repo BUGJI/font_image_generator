@@ -275,18 +275,14 @@ export function usePreviewStage(params: PreviewStageParams) {
     }
   }
 
-  function alignText(
-    horizontal: 'left' | 'center' | 'right',
-    vertical: 'top' | 'middle' | 'bottom'
-  ) {
+  function currentTextMetrics() {
     const tags = params.tags.value
-    if (tags.length === 0) return
+    if (tags.length === 0) return null
     const tag = tags[params.currentIndex.value % tags.length] ?? ''
-    if (!tag) return
-
-    const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    if (!tag) return null
+    if (!measureCanvas) measureCanvas = document.createElement('canvas')
+    const ctx = measureCanvas.getContext('2d')
+    if (!ctx) return null
 
     const canvasWidth = params.getCanvasWidth()
     const canvasHeight = params.getCanvasHeight()
@@ -300,16 +296,57 @@ export function usePreviewStage(params: PreviewStageParams) {
     const textWidth = measureTextMultiline(ctx, tag, letterSpacing)
     const halfW = textWidth / 2 + Math.abs(letterSpacing) / 2 + extra.x
     const halfH = lineHeight * tag.split('\n').length / 2 + extra.y
+    return { canvasWidth, canvasHeight, halfW, halfH }
+  }
 
-    let x = 0
-    let y = 0
-    if (horizontal === 'left') x = halfW - canvasWidth / 2
-    else if (horizontal === 'right') x = canvasWidth / 2 - halfW
-    if (vertical === 'top') y = halfH - canvasHeight / 2
-    else if (vertical === 'bottom') y = canvasHeight / 2 - halfH
+  function clampOffset(value: number) {
+    return Math.round(clampNumber(value, -MAX_OFFSET, MAX_OFFSET, 0))
+  }
 
-    params.options.x = Math.round(clampNumber(x, -MAX_OFFSET, MAX_OFFSET, 0))
-    params.options.y = Math.round(clampNumber(y, -MAX_OFFSET, MAX_OFFSET, 0))
+  // 只在文本/字体/画布变化时测量九宫格偏移；拖动 X/Y 时只做数值比较
+  const alignmentOffsets = computed(() => {
+    const metrics = currentTextMetrics()
+    if (!metrics) return null
+    const { canvasWidth, canvasHeight, halfW, halfH } = metrics
+    return {
+      horizontal: {
+        left: clampOffset(halfW - canvasWidth / 2),
+        center: 0,
+        right: clampOffset(canvasWidth / 2 - halfW)
+      },
+      vertical: {
+        top: clampOffset(halfH - canvasHeight / 2),
+        middle: 0,
+        bottom: clampOffset(canvasHeight / 2 - halfH)
+      }
+    }
+  })
+
+  const ALIGN_TOLERANCE = 1
+
+  const currentAlignment = computed<{
+    horizontal: 'left' | 'center' | 'right'
+    vertical: 'top' | 'middle' | 'bottom'
+  } | null>(() => {
+    const offsets = alignmentOffsets.value
+    if (!offsets) return null
+    const x = Math.round(Number(params.options.x) || 0)
+    const y = Math.round(Number(params.options.y) || 0)
+    const horizontal = (['center', 'left', 'right'] as const)
+      .find(key => Math.abs(x - offsets.horizontal[key]) <= ALIGN_TOLERANCE)
+    const vertical = (['middle', 'top', 'bottom'] as const)
+      .find(key => Math.abs(y - offsets.vertical[key]) <= ALIGN_TOLERANCE)
+    return horizontal && vertical ? { horizontal, vertical } : null
+  })
+
+  function alignText(
+    horizontal: 'left' | 'center' | 'right',
+    vertical: 'top' | 'middle' | 'bottom'
+  ) {
+    const offsets = alignmentOffsets.value
+    if (!offsets) return
+    params.options.x = offsets.horizontal[horizontal]
+    params.options.y = offsets.vertical[vertical]
     updatePreview()
   }
 
@@ -365,6 +402,7 @@ export function usePreviewStage(params: PreviewStageParams) {
     zoomOut,
     zoomFit,
     zoomActual,
+    currentAlignment,
     onStageWheel,
     toggleCycle,
     stepPreview,

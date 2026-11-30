@@ -15,6 +15,7 @@ const settingsOpen = ref(false)
 let offMaximized: (() => void) | undefined
 
 const { themeMode, windowMemory } = useSettings()
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
 
 watch(windowMemory, v => {
   window.electronAPI?.setWindowMemoryEnabled(v)
@@ -38,16 +39,18 @@ function applyThemeMode(mode: ThemeMode) {
     applyTheme(false)
     return
   }
-  const saved = localStorage.getItem('theme')
-  if (saved === 'dark') applyTheme(true)
-  else if (saved === 'light') applyTheme(false)
-  else applyTheme(window.matchMedia('(prefers-color-scheme: dark)').matches)
+  applyTheme(systemTheme.matches)
 }
 
 function toggleTheme() {
-  applyTheme(!isDark.value)
-  // 手动切换后把默认主题改为「上次设置」，否则重启会被 dark/light 预设覆盖
-  themeMode.value = 'last'
+  const next = !isDark.value
+  applyTheme(next)
+  // 标题栏切换就是一次明确选择，不再把设置里的主题偏好静默改成「上次设置」
+  themeMode.value = next ? 'dark' : 'light'
+}
+
+function onSystemThemeChange(event: MediaQueryListEvent) {
+  if (themeMode.value === 'system') applyTheme(event.matches)
 }
 
 function minimize() {
@@ -66,11 +69,13 @@ onMounted(() => {
   window.electronAPI?.setWindowMemoryEnabled(windowMemory.value)
 
   applyThemeMode(themeMode.value)
+  systemTheme.addEventListener('change', onSystemThemeChange)
 
   offMaximized = window.electronAPI?.onMaximizedChange(max => (isMaximized.value = max))
 })
 
 onUnmounted(() => {
+  systemTheme.removeEventListener('change', onSystemThemeChange)
   offMaximized?.()
 })
 </script>

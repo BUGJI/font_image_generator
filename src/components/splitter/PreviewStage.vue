@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import ExportBar from '@/components/ExportBar.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
+import { showToast } from '@/composables/useToast'
 import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
 import { useI18n } from '@/i18n'
 
@@ -102,9 +103,22 @@ function endTextDrag(e: PointerEvent) {
 }
 
 function resetTextPosition() {
+  if (options.x === 0 && options.y === 0) return
+  const previous = { x: options.x, y: options.y }
   options.x = 0
   options.y = 0
   updatePreview()
+  showToast(t('splitter.resetDone'), {
+    tone: 'info',
+    action: {
+      label: t('common.undo'),
+      handler: () => {
+        options.x = previous.x
+        options.y = previous.y
+        updatePreview()
+      }
+    }
+  })
 }
 </script>
 

@@ -8,11 +8,9 @@ import {
   parseRawCssDeclarations
 } from '@/lib/css'
 import {
-  EFFECT_RECIPES,
   MAX_EFFECTS,
   createEffect,
   cloneEffect,
-  recipeEffects,
   resolveEffects,
   resolvedEffectsToCss,
   sanitizeEffects,
@@ -181,7 +179,8 @@ export function useTextStyle(params: TextStyleParams) {
   function addEffect(kind: EffectKind) {
     if (effects.value.length >= MAX_EFFECTS) return null
     const effect = createEffect(kind)
-    effects.value.push(effect)
+    // 列表自上而下叠加，新效果放在最上层，添加后立即可见
+    effects.value.unshift(effect)
     return effect
   }
 
@@ -210,18 +209,6 @@ export function useTextStyle(params: TextStyleParams) {
     return clone
   }
 
-  function addRecipe(key: string) {
-    const recipe = EFFECT_RECIPES.find(item => item.key === key)
-    const prepared = recipeEffects(key)
-    if (!recipe || prepared.length === 0) {
-      return { added: [] as TextEffect[], truncated: false }
-    }
-    const space = Math.max(0, MAX_EFFECTS - effects.value.length)
-    const added = prepared.slice(0, space)
-    if (added.length > 0) effects.value.push(...added)
-    return { added, truncated: added.length < prepared.length }
-  }
-
   return {
     customFontStyle,
     effects,
@@ -241,7 +228,6 @@ export function useTextStyle(params: TextStyleParams) {
     moveEffect,
     toggleEffect,
     duplicateEffect,
-    addRecipe,
     generatedCss,
     customCssConflicts,
     effectConflicts

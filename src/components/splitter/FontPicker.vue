@@ -107,6 +107,15 @@ function rememberRecent(path: string) {
   }
 }
 
+function clearRecent() {
+  recentPaths.value = []
+  try {
+    localStorage.removeItem(RECENT_KEY)
+  } catch {
+    /* 忽略存储配额或隐私模式错误 */
+  }
+}
+
 async function openPicker() {
   open.value = true
   activeIndex.value = 0
@@ -216,7 +225,12 @@ watch(open, value => {
       >
 
       <template v-if="!fontFilter.trim() && recentItems.length > 0">
-        <p class="section-label">{{ t('splitter.recentFonts') }}</p>
+        <div class="recent-head">
+          <p class="section-label">{{ t('splitter.recentFonts') }}</p>
+          <button type="button" class="recent-clear" @click="clearRecent">
+            {{ t('splitter.clearRecentFonts') }}
+          </button>
+        </div>
         <button
           v-for="recent in recentItems"
           :key="recent.path"
@@ -260,7 +274,7 @@ watch(open, value => {
             @click="choose(row.item.path)"
             @mouseenter="activeIndex = row.index"
           >
-            <span class="option-name">{{ row.item.label }}</span>
+            <span class="option-name">{{ row.item.name }}</span>
             <span v-if="row.item.styleName" class="option-style">{{ row.item.styleName }}</span>
             <span
               class="option-sample"
@@ -352,6 +366,31 @@ watch(open, value => {
   padding: 4px 2px;
   color: var(--muted);
   font-size: 0.72rem;
+}
+
+.recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.recent-head .section-label {
+  padding: 0;
+}
+
+.recent-clear {
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.recent-clear:hover {
+  color: var(--text-secondary);
 }
 
 .font-recent,

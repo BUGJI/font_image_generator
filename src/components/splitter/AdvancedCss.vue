@@ -3,12 +3,23 @@ import InspectorSection from './InspectorSection.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { confirmAction } from '@/composables/useConfirm'
 import { showToast } from '@/composables/useToast'
+import { EFFECT_RECIPES, recipeCss } from '@/lib/effects'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const { style, preview } = useSplitterContext()
 const { customFontStyle, customCssConflicts, generatedCss } = style
 const { updatePreview } = preview
+
+const cssPresets = EFFECT_RECIPES
+
+function insertPreset(key: string) {
+  const css = recipeCss(key)
+  if (!css) return
+  const current = customFontStyle.value.trim()
+  customFontStyle.value = current ? `${current}\n${css}` : css
+  updatePreview()
+}
 
 async function clearCss() {
   if (!customFontStyle.value.trim()) return
@@ -50,6 +61,20 @@ async function copyGeneratedCss() {
       @input="updatePreview"
     ></textarea>
 
+    <div class="css-preset-row">
+      <span class="css-preset-label">{{ t('splitter.cssPreset') }}</span>
+      <button
+        v-for="preset in cssPresets"
+        :key="preset.key"
+        type="button"
+        class="btn small preset-chip"
+        :title="preset.hintKey ? t(preset.hintKey) : undefined"
+        @click="insertPreset(preset.key)"
+      >
+        {{ t(preset.labelKey) }}
+      </button>
+    </div>
+
     <div class="css-actions">
       <button
         type="button"
@@ -87,6 +112,24 @@ async function copyGeneratedCss() {
   min-height: 104px;
   font-family: monospace;
   font-size: 0.78rem;
+}
+
+.css-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.css-preset-label {
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.preset-chip {
+  padding: 3px 7px;
+  font-size: 0.72rem;
 }
 
 .css-actions {

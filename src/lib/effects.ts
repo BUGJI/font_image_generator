@@ -136,7 +136,7 @@ export interface EffectRecipe {
   effects: Array<{ kind: EffectKind; params?: Partial<EffectParams> }>
 }
 
-// 旧版 CSS 预设改成“效果配方”，一次性插入可继续编辑的效果卡片
+// 预设配方：统一描述一组效果参数，供“高级 CSS → 预设”生成可插入的 CSS 片段
 export const EFFECT_RECIPES: EffectRecipe[] = [
   {
     key: 'font-stroke',
@@ -350,7 +350,7 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
   }
 }
 
-/** 把解析结果拼成可直接写入自定义 CSS 的声明，效果器与预设按钮共用 */
+/** 把解析结果拼成可直接写入自定义 CSS 的声明 */
 export function resolvedEffectsToCss(resolved: ResolvedEffects): string {
   const lines: string[] = []
   if (resolved.textShadow) lines.push(`text-shadow: ${resolved.textShadow};`)

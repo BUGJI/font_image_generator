@@ -3,9 +3,10 @@ import { DEFAULT_FILENAME_FORMAT, MAX_TEXT_LEN } from '@/lib/filename'
 import type { DedupeMode, SplitMode } from '@/lib/split'
 import type { FileConflictMode } from '../../electron/shared/ipc'
 
-export type ThemeMode = 'dark' | 'light' | 'last'
+export type ThemeMode = 'dark' | 'light' | 'system'
 
 const THEME_MODE_KEY = 'themeMode'
+const APPLIED_THEME_KEY = 'theme'
 const FILENAME_FORMAT_KEY = 'filenameFormat'
 const WINDOW_MEMORY_KEY = 'windowMemory'
 const REMEMBER_SAVE_LOCATION_KEY = 'rememberSaveLocation'
@@ -29,8 +30,13 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
 
 function loadThemeMode(): ThemeMode {
   const v = localStorage.getItem(THEME_MODE_KEY)
-  if (v === 'dark' || v === 'light' || v === 'last') return v
-  return 'last'
+  if (v === 'dark' || v === 'light' || v === 'system') return v
+  // 旧版的 'last'（以及没有保存模式时）表示上次实际显示的主题，
+  // 迁移为明确的浅色/深色，避免升级后外观突然跟随系统。
+  const applied = localStorage.getItem(APPLIED_THEME_KEY)
+  if (applied === 'dark') return 'dark'
+  if (applied === 'light') return 'light'
+  return 'system'
 }
 
 function loadFilenameFormat(): string {
@@ -73,13 +79,17 @@ function loadPreviewInterval(): number {
   return clampNumber(localStorage.getItem(PREVIEW_INTERVAL_KEY), 0.5, 10, 1)
 }
 
-function loadPreviewAutoplay(): boolean {
-  const stored = localStorage.getItem(PREVIEW_AUTOPLAY_KEY)
-  if (stored === '1' || stored === '0') return stored === '1'
+function defaultPreviewAutoplay(): boolean {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }
   return true
+}
+
+function loadPreviewAutoplay(): boolean {
+  const stored = localStorage.getItem(PREVIEW_AUTOPLAY_KEY)
+  if (stored === '1' || stored === '0') return stored === '1'
+  return defaultPreviewAutoplay()
 }
 
 function loadFileConflictMode(): FileConflictMode {
@@ -166,6 +176,24 @@ watch(filenameTextMax, v => {
 watch(filenameNumberPad, v => {
   localStorage.setItem(FILENAME_NUMBER_PAD_KEY, String(v))
 })
+
+/** 恢复设置默认值；不会重置当前工作区里的文本、字体或画布。 */
+export function resetSettings() {
+  themeMode.value = 'system'
+  filenameFormat.value = DEFAULT_FILENAME_FORMAT
+  windowMemory.value = false
+  rememberSaveLocation.value = false
+  lastSaveDir.value = ''
+  preferAppLangForFontNames.value = true
+  dedupeMode.value = 'strict'
+  splitMode.value = 'char'
+  ignorePunctuation.value = false
+  previewInterval.value = 1
+  previewAutoplay.value = defaultPreviewAutoplay()
+  fileConflictMode.value = 'rename'
+  filenameTextMax.value = MAX_TEXT_LEN
+  filenameNumberPad.value = 8
+}
 
 export function useSettings() {
   return {

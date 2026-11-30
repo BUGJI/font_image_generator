@@ -5,13 +5,14 @@ import NumberField from '@/components/fields/NumberField.vue'
 import RgbaPicker from '@/components/RgbaPicker.vue'
 import SegmentedControl from '@/components/fields/SegmentedControl.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
+import { showToast } from '@/composables/useToast'
 import { DEFAULT_CANVAS, MAX_OFFSET, clampDimension } from '@/composables/useImageOptions'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const { image, preview } = useSplitterContext()
 const { options, commitDimension } = image
-const { updatePreview, autoFitWidth, alignText } = preview
+const { updatePreview, autoFitWidth, alignText, currentAlignment } = preview
 
 const ratioLocked = ref(false)
 const ratio = ref(1)
@@ -38,12 +39,14 @@ const bgPresets = computed(() => [
   { key: 'black', color: '#000000ff', label: t('splitter.black') }
 ])
 
-const alignOptions: Array<{
+type AlignOption = {
   h: 'left' | 'center' | 'right'
   v: 'top' | 'middle' | 'bottom'
   icon: string
   labelKey: string
-}> = [
+}
+
+const alignOptions: AlignOption[] = [
   { h: 'left', v: 'top', icon: '↖', labelKey: 'splitter.alignTopLeft' },
   { h: 'center', v: 'top', icon: '↑', labelKey: 'splitter.alignTop' },
   { h: 'right', v: 'top', icon: '↗', labelKey: 'splitter.alignTopRight' },
@@ -124,12 +127,33 @@ function onHeightCommit(value: number) {
 }
 
 function resetSize() {
+  const previous = {
+    width: options.width,
+    height: options.height,
+    ratioLocked: ratioLocked.value,
+    ratio: ratio.value,
+    preset: preset.value
+  }
   options.width = DEFAULT_CANVAS
   options.height = DEFAULT_CANVAS
   ratio.value = 1
   ratioLocked.value = false
   preset.value = ''
   updatePreview()
+  showToast(t('splitter.resetDone'), {
+    tone: 'info',
+    action: {
+      label: t('common.undo'),
+      handler: () => {
+        options.width = previous.width
+        options.height = previous.height
+        ratioLocked.value = previous.ratioLocked
+        ratio.value = previous.ratio
+        preset.value = previous.preset
+        updatePreview()
+      }
+    }
+  })
 }
 
 function fitTextWidth() {
@@ -147,13 +171,31 @@ function setBg(color: string) {
 }
 
 function resetBg() {
+  if (options.bgColor === '#00000000') return
+  const previous = options.bgColor
   setBg('#00000000')
+  showToast(t('splitter.resetDone'), {
+    tone: 'info',
+    action: {
+      label: t('common.undo'),
+      handler: () => setBg(previous)
+    }
+  })
+}
+
+function isAligned(option: AlignOption) {
+  return currentAlignment.value?.horizontal === option.h
+    && currentAlignment.value?.vertical === option.v
 }
 </script>
 
 <template>
   <div class="canvas-options">
-    <InspectorSection :title="t('splitter.size')">
+    <InspectorSection
+      :title="t('splitter.size')"
+      collapsible
+      storage-key="inspector.canvas.size"
+    >
       <template #actions>
         <button type="button" class="btn small" @click="fitTextWidth">
           {{ t('splitter.fitTextWidth') }}
@@ -223,7 +265,11 @@ function resetBg() {
       </div>
     </InspectorSection>
 
-    <InspectorSection :title="t('splitter.position')">
+    <InspectorSection
+      :title="t('splitter.position')"
+      collapsible
+      storage-key="inspector.canvas.position"
+    >
       <div class="form-grid">
         <NumberField
           v-model="options.x"
@@ -253,17 +299,24 @@ function resetBg() {
             :key="option.labelKey"
             type="button"
             class="align-btn"
+            :class="{ active: isAligned(option) }"
             :title="t(option.labelKey)"
             :aria-label="t(option.labelKey)"
+            :aria-pressed="isAligned(option)"
             @click="alignText(option.h, option.v)"
           >
             {{ option.icon }}
           </button>
         </div>
+        <span v-if="!currentAlignment" class="align-state">{{ t('splitter.alignCustom') }}</span>
       </div>
     </InspectorSection>
 
-    <InspectorSection :title="t('splitter.background')">
+    <InspectorSection
+      :title="t('splitter.background')"
+      collapsible
+      storage-key="inspector.canvas.background"
+    >
       <template #actions>
         <button
           type="button"
@@ -302,7 +355,11 @@ function resetBg() {
       </p>
     </InspectorSection>
 
-    <InspectorSection :title="t('splitter.output')">
+    <InspectorSection
+      :title="t('splitter.output')"
+      collapsible
+      storage-key="inspector.canvas.output"
+    >
       <SegmentedControl
         v-model="options.format"
         :options="formatOptions"
@@ -404,6 +461,18 @@ function resetBg() {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.align-btn.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.align-state {
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
 
 .section-reset {

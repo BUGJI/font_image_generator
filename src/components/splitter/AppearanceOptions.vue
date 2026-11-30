@@ -14,7 +14,11 @@ const { updatePreview } = preview
 
 <template>
   <div class="appearance-options">
-    <InspectorSection :title="t('splitter.textColor')">
+    <InspectorSection
+      :title="t('splitter.textColor')"
+      collapsible
+      storage-key="inspector.textColor"
+    >
       <RgbaPicker
         v-model="options.textColor"
         compact
