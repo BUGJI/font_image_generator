@@ -56,6 +56,24 @@ npm run typecheck
 
 打包产物输出到 `release/` 目录（如 `Font Generate Setup 1.0.0.exe`）。
 
+## 发布（CI/CD）
+
+仓库已配置 GitHub Actions：
+
+- **CI**（`.github/workflows/ci.yml`）：PR 和推送到 `main` 时运行单元测试、类型检查与打包编译
+- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签时自动构建 Windows NSIS 安装包，创建 GitHub Release 并上传 `release/` 下的安装包、blockmap 和 `latest.yml`
+
+发布新版本：
+
+```bash
+npm version patch --no-git-tag-version   # 或 minor / major，也可以手动改 package.json
+git commit -am "Bump to v1.0.7"
+git tag v1.0.7
+git push origin main --tags
+```
+
+`package.json` 的 `version` 必须与标签一致，否则 Release 工作流会直接失败。也可以在 Actions 页面手动触发 Release 工作流，此时只构建并上传 artifact，不创建 Release。安装包目前未做代码签名，Windows 首次运行时可能出现 SmartScreen 提示。
+
 ## 使用说明
 
 1. **输入文本**：在左侧文本框中输入内容

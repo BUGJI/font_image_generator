@@ -58,6 +58,24 @@ npm run typecheck
 
 빌드 산출물은 `release/` 디렉터리에 생성됩니다 (예: `Font Generate Setup 1.0.0.exe`).
 
+## 릴리스 (CI/CD)
+
+GitHub Actions 워크플로가 설정되어 있습니다:
+
+- **CI** (`.github/workflows/ci.yml`): PR 및 `main` 푸시 시 단위 테스트, 타입 검사, 번들 빌드를 실행
+- **Release** (`.github/workflows/release.yml`): `v*` 태그를 푸시하면 Windows NSIS 설치 파일을 빌드하고 GitHub Release를 생성한 뒤 `release/`의 설치 파일, blockmap, `latest.yml`을 업로드
+
+새 버전 배포:
+
+```bash
+npm version patch --no-git-tag-version   # minor / major 또는 package.json 직접 수정
+git commit -am "Bump to v1.0.7"
+git tag v1.0.7
+git push origin main --tags
+```
+
+`package.json`의 `version`이 태그와 일치해야 하며, 그렇지 않으면 Release 워크플로가 실패합니다. Actions 페이지에서 Release 워크플로를 수동으로 실행할 수도 있으며, 이 경우 Release를 만들지 않고 artifact만 업로드합니다. 설치 파일에 아직 코드 서명이 없어 Windows에서 첫 실행 시 SmartScreen 경고가 표시될 수 있습니다.
+
 ## 사용 방법
 
 1. **텍스트 입력**: 왼쪽 텍스트 상자에 내용을 입력합니다

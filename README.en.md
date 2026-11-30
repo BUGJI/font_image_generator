@@ -58,6 +58,24 @@ npm run typecheck
 
 Build artifacts are output to the `release/` directory (e.g. `Font Generate Setup 1.0.0.exe`).
 
+## Release (CI/CD)
+
+GitHub Actions workflows are configured:
+
+- **CI** (`.github/workflows/ci.yml`): runs unit tests, type checking and the bundle build on pull requests and pushes to `main`
+- **Release** (`.github/workflows/release.yml`): on a `v*` tag push, builds the Windows NSIS installer, creates a GitHub Release and uploads the installer, blockmap and `latest.yml` from `release/`
+
+To publish a new version:
+
+```bash
+npm version patch --no-git-tag-version   # or minor / major, or edit package.json manually
+git commit -am "Bump to v1.0.7"
+git tag v1.0.7
+git push origin main --tags
+```
+
+The `version` in `package.json` must match the tag, otherwise the Release workflow fails. You can also trigger the Release workflow manually from the Actions tab; it then only builds and uploads an artifact without creating a Release. The installer is not code-signed yet, so Windows may show a SmartScreen warning on first run.
+
 ## Usage
 
 1. **Enter text**: Type content in the left text box
