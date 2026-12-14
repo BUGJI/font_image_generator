@@ -1,7 +1,7 @@
 import { readdir, readFile, open, stat, writeFile, rename, mkdir } from 'node:fs/promises'
 import { join, extname, basename, dirname } from 'node:path'
 import { homedir } from 'node:os'
-import type { SystemFontInfo } from '../shared/ipc'
+import { FONT_BYTE_LIMIT, type FontReadErrorCode, type FontReadResult, type SystemFontInfo } from '../shared/ipc'
 import { pathKeyFor, uniqueFontFiles } from './pathKey'
 
 export type { SystemFontInfo }
@@ -458,11 +458,69 @@ export async function scanSystemFonts(
   return scanFontDirs(defaultFontDirs(), preferredLangId, cacheFile)
 }
 
-export async function readSystemFont(path: string): Promise<Uint8Array | null> {
+/** readSystemFont 只需要这几个能力，测试可以直接替换成受控句柄 */
+export interface FontFileHandle {
+  stat(): Promise<{ size: number; mtimeMs: number }>
+  read(buffer: Buffer, offset: number, length: number, position: number): Promise<{ bytesRead: number }>
+  close(): Promise<void>
+}
+
+export interface ReadFontDeps {
+  /** 打开文件，默认使用 fs.open；测试用它模拟权限错误 */
+  openFile?: (path: string) => Promise<FontFileHandle>
+}
+
+function readErrorCode(err: unknown): FontReadErrorCode {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  if (code === 'ENOENT' || code === 'ENOTDIR') return 'not-found'
+  if (code === 'EACCES' || code === 'EPERM') return 'permission'
+  return 'read-failed'
+}
+
+/**
+ * 读取系统字体内容。先 fstat 判断大小再读，超限时完全不读取文件内容；
+ * 读完后再次 fstat，识别 stat 与 read 之间被替换 / 追加 / 截断的文件。
+ */
+export async function readSystemFont(
+  path: string,
+  limitBytes: number = FONT_BYTE_LIMIT,
+  deps: ReadFontDeps = {}
+): Promise<FontReadResult> {
+  const openFile = deps.openFile ?? (file => open(file, 'r'))
+  let handle: FontFileHandle | null = null
   try {
-    const data = await readFile(path)
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-  } catch {
-    return null
+    handle = await openFile(path)
+    const before = await handle.stat()
+    if (before.size <= 0) return { ok: false, code: 'read-failed' }
+    if (before.size > limitBytes) {
+      return { ok: false, code: 'too-large', limitBytes, sizeBytes: before.size }
+    }
+
+    const buffer = Buffer.allocUnsafe(before.size)
+    let offset = 0
+    while (offset < before.size) {
+      const { bytesRead } = await handle.read(buffer, offset, before.size - offset, offset)
+      if (bytesRead <= 0) break
+      offset += bytesRead
+    }
+    if (offset !== before.size) {
+      return { ok: false, code: 'changed', sizeBytes: before.size }
+    }
+
+    // 读完再确认一次：文件在 stat 之后被替换、追加或截断时不返回半新半旧的内容
+    const after = await handle.stat()
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
+      return { ok: false, code: 'changed', sizeBytes: after.size }
+    }
+
+    return { ok: true, data: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength) }
+  } catch (err) {
+    return { ok: false, code: readErrorCode(err) }
+  } finally {
+    try {
+      await handle?.close()
+    } catch {
+      /* ignore */
+    }
   }
 }
