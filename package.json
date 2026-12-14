@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
+    "bench:export": "electron scripts/bench-export-memory.mjs",
     "icons": "node scripts/render-icon.mjs"
   },
   "keywords": [],
