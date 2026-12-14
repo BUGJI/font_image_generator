@@ -3,8 +3,8 @@ import { getFontEmbedCSS } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
 import { FALLBACK_FONT, quoteFamily } from '@/lib/css'
+import { FONT_BYTE_LIMIT, type FontReadFailure } from '../../electron/shared/ipc'
 
-const FONT_BYTE_LIMIT = 64 * 1024 * 1024
 const FONT_LOAD_TIMEOUT = 20000
 
 interface FontLibraryParams {
@@ -72,6 +72,25 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
   watch([preferAppLangForFontNames, appLocale], () => {
     loadFonts()
   })
+
+  function formatByteLimit(bytes: number) {
+    return `${Math.round(bytes / (1024 * 1024))} MB`
+  }
+
+  function fontReadMessage(failure: FontReadFailure) {
+    switch (failure.code) {
+      case 'too-large':
+        return t('status.fontTooLarge', { limit: formatByteLimit(failure.limitBytes ?? FONT_BYTE_LIMIT) })
+      case 'permission':
+        return t('status.fontNoPermission')
+      case 'not-found':
+        return t('status.fontNotFound')
+      case 'changed':
+        return t('status.fontChanged')
+      default:
+        return t('status.fontReadFailed')
+    }
+  }
 
   function getFontExt(path: string) {
     const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
@@ -176,15 +195,17 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
         isCustomFont.value = false
         loadedFontPath = path
       } else {
-        const data = await window.electronAPI?.readSystemFont(path)
+        const result = await window.electronAPI?.readSystemFont(path)
         if (seq !== fontRequestSeq) return
-        if (!data || data.byteLength === 0) throw new Error('font read failed')
-        if (data.byteLength > FONT_BYTE_LIMIT) {
-          fontStatus.value = t('status.fontTooLarge')
+        if (!result) throw new Error('font read failed')
+        if (!result.ok) {
+          fontStatus.value = fontReadMessage(result)
           if (selectedFontPath.value === path) selectedFontPath.value = previousPath
           params.onChange?.()
           return
         }
+        const data = result.data
+        if (data.byteLength === 0) throw new Error('font read failed')
 
         const family = `fontgen_${Date.now()}_${seq}`
         const mime = ext === '.otf' ? 'font/otf' : 'font/ttf'
