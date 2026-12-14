@@ -1,7 +1,8 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { access, writeFile } from 'node:fs/promises'
 import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
+import { pathKey } from './pathKey'
 import { loadWindowState, saveWindowState, setWindowMemoryEnabled } from './windowState'
 import { sanitizeFileName } from '../../shared/filename'
 import type { FileConflictMode } from '../shared/ipc'
@@ -19,10 +20,7 @@ let mainWindow: BrowserWindow | null = null
 let allowedFontPaths = new Set<string>()
 const allowedSaveDirs = new Set<string>()
 
-function dirKey(dir: string) {
-  const normalized = resolve(dir)
-  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
-}
+// 保存目录和字体路径共用同一套平台大小写规则，见 pathKey.ts
 
 // 渲染进程已完成一次文件名清洗，这里再做一次兜底，防止路径穿越和非法字符
 function safeFileName(raw: unknown) {
@@ -167,12 +165,13 @@ ipcMain.handle('fonts:list', async (_event, preferredLocale?: string) => {
   const locale = preferredLocale || app.getLocale()
   const cacheFile = join(app.getPath('userData'), 'fonts-cache.json')
   const fonts = await scanSystemFonts(localeToLanguageID(locale), cacheFile)
-  allowedFontPaths = new Set(fonts.map(font => font.path.toLowerCase()))
+  // 白名单与扫描去重共用 pathKey：Linux/macOS 区分大小写卷上不把不同文件混为一谈
+  allowedFontPaths = new Set(fonts.map(font => pathKey(font.path)))
   return fonts
 })
 
 ipcMain.handle('fonts:read', (_event, path: string) => {
-  if (typeof path !== 'string' || !allowedFontPaths.has(path.toLowerCase())) return null
+  if (typeof path !== 'string' || !allowedFontPaths.has(pathKey(path))) return null
   return readSystemFont(path)
 })
 
@@ -186,7 +185,7 @@ ipcMain.handle('dialog:choose-folder', async (_event, defaultPath?: string, titl
   const result = await dialog.showOpenDialog(mainWindow, options)
   if (result.canceled || result.filePaths.length === 0) return { canceled: true }
   const dir = result.filePaths[0]
-  allowedSaveDirs.add(dirKey(dir))
+  allowedSaveDirs.add(pathKey(dir))
   return { canceled: false, path: dir }
 })
 
@@ -196,7 +195,7 @@ ipcMain.handle('files:save-images', async (
   files: { name: string; data: Uint8Array }[],
   conflictMode: FileConflictMode = 'rename'
 ) => {
-  if (typeof dir !== 'string' || !dir || !Array.isArray(files) || !allowedSaveDirs.has(dirKey(dir))) {
+  if (typeof dir !== 'string' || !dir || !Array.isArray(files) || !allowedSaveDirs.has(pathKey(dir))) {
     return { canceled: true, count: 0 }
   }
   const mode: FileConflictMode =
