@@ -2,11 +2,13 @@ import { readdir, readFile, open, stat, writeFile, rename, mkdir } from 'node:fs
 import { join, extname, basename, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import type { SystemFontInfo } from '../shared/ipc'
+import { pathKeyFor, uniqueFontFiles } from './pathKey'
 
 export type { SystemFontInfo }
 
 const FONT_EXTS = new Set(['.ttf', '.otf', '.ttc', '.otc'])
-const CACHE_VERSION = 1
+// 2: 缓存指纹改为「所有目录 mtime + 每个文件的 size/mtimeMs」，旧缓存直接失效
+const CACHE_VERSION = 2
 // 字体目录里通常有几百到几千个文件，限制并发避免 macOS/Linux 上撞 EMFILE
 const SCAN_CONCURRENCY = 12
 
@@ -67,23 +69,50 @@ function defaultFontDirs(): string[] {
   ]
 }
 
-async function listFontFiles(dir: string, depth = 0, out: string[] = []): Promise<string[]> {
-  if (depth > 4) return out
+interface FontTree {
+  files: string[]
+  dirs: Record<string, number>
+}
+
+/**
+ * 枚举字体文件，同时记录每个访问到的目录的 mtime。
+ * 目录 mtime 是「新增 / 删除 / 重命名」的指纹，文件 mtime 是「内容替换」的指纹，
+ * 两者都存进缓存才能在不读取字体内容的前提下判断缓存是否仍然有效。
+ */
+async function listFontFiles(
+  dir: string,
+  tree: FontTree,
+  platform: NodeJS.Platform,
+  depth = 0
+): Promise<void> {
+  if (depth > 4) return
+  const key = pathKeyFor(platform, dir)
+  // 先 stat 再 readdir：若目录在两次调用之间发生变化，记录的是旧 mtime，
+  // 下次校验会发现不一致并重新扫描，而不是把新内容挂到旧时间戳上。
+  let mtimeMs = -1
+  try {
+    mtimeMs = (await stat(dir)).mtimeMs
+  } catch {
+    /* 目录不存在：记 -1，之后被创建时会与缓存不匹配 */
+  }
+  tree.dirs[key] = mtimeMs
+  if (mtimeMs === -1) return
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
   } catch {
-    return out
+    // 存在但读不了（权限 / EMFILE）：强制下次重新扫描，避免静默沿用旧结果
+    tree.dirs[key] = -1
+    return
   }
   for (const entry of entries) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
-      await listFontFiles(full, depth + 1, out)
+      await listFontFiles(full, tree, platform, depth + 1)
     } else if (entry.isFile() && FONT_EXTS.has(extname(entry.name).toLowerCase())) {
-      out.push(full)
+      tree.files.push(full)
     }
   }
-  return out
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -168,7 +197,7 @@ function parseNameRecords(buf: Buffer): NameRecord[] {
   return records
 }
 
-interface FontNames {
+export interface FontNames {
   familyName: string | null
   localizedName: string | null
   styleName: string | null
@@ -252,18 +281,30 @@ async function readFontNames(path: string, preferredLangId?: number): Promise<Fo
   }
 }
 
+interface CachedFont extends SystemFontInfo {
+  /** 解析时文件的字节数，用于判断内容是否被替换 */
+  size: number
+  /** 解析时文件的 mtimeMs，用于判断内容是否被替换 */
+  mtimeMs: number
+}
+
 interface FontScanCache {
   version: number
   language: number | null
+  /** 所有访问过的目录：pathKey -> mtimeMs（不存在 / 不可读记 -1） */
   dirs: Record<string, number>
-  fonts: SystemFontInfo[]
+  fonts: CachedFont[]
 }
 
-function isCachedFonts(value: unknown): value is SystemFontInfo[] {
+function isCachedFonts(value: unknown): value is CachedFont[] {
   return Array.isArray(value) && value.every(item => {
     if (!item || typeof item !== 'object') return false
     const record = item as Record<string, unknown>
-    return typeof record.path === 'string' && typeof record.name === 'string' && typeof record.familyName === 'string'
+    return typeof record.path === 'string' &&
+      typeof record.name === 'string' &&
+      typeof record.familyName === 'string' &&
+      typeof record.size === 'number' &&
+      typeof record.mtimeMs === 'number'
   })
 }
 
@@ -271,10 +312,11 @@ async function readCache(cacheFile: string): Promise<FontScanCache | null> {
   try {
     const parsed = JSON.parse(await readFile(cacheFile, 'utf8')) as Partial<FontScanCache>
     if (parsed.version !== CACHE_VERSION || !isCachedFonts(parsed.fonts)) return null
+    if (!parsed.dirs || typeof parsed.dirs !== 'object') return null
     return {
       version: CACHE_VERSION,
       language: typeof parsed.language === 'number' ? parsed.language : null,
-      dirs: parsed.dirs && typeof parsed.dirs === 'object' ? parsed.dirs as Record<string, number> : {},
+      dirs: parsed.dirs as Record<string, number>,
       fonts: parsed.fonts
     }
   } catch {
@@ -292,70 +334,128 @@ async function writeCache(cacheFile: string, cache: FontScanCache) {
   }
 }
 
-function sameDirs(a: Record<string, number>, b: Record<string, number>) {
-  const aKeys = Object.keys(a)
-  const bKeys = Object.keys(b)
-  if (aKeys.length !== bKeys.length) return false
-  return aKeys.every(key => b[key] === a[key])
+interface FileFingerprint {
+  size: number
+  mtimeMs: number
+}
+
+async function statFingerprint(path: string): Promise<FileFingerprint | null> {
+  try {
+    const info = await stat(path)
+    return { size: info.size, mtimeMs: info.mtimeMs }
+  } catch {
+    return null
+  }
+}
+
+function toSystemFont(font: CachedFont): SystemFontInfo {
+  return {
+    path: font.path,
+    name: font.name,
+    familyName: font.familyName,
+    styleName: font.styleName
+  }
+}
+
+/**
+ * 只做 stat 校验缓存：不 readdir、不打开字体、不解析 name 表。
+ * 命中时返回 true，可以直接使用缓存里的解析结果。
+ */
+async function cacheMatchesDisk(
+  cache: FontScanCache,
+  roots: string[],
+  platform: NodeJS.Platform
+): Promise<boolean> {
+  const checks: (() => Promise<boolean>)[] = []
+  // 扫描根目录来自 app 配置而不是磁盘内容，必须逐个确认缓存覆盖了当前配置
+  for (const root of roots) {
+    const recorded = cache.dirs[pathKeyFor(platform, root)]
+    checks.push(async () => {
+      const info = await statFingerprint(root)
+      return info === null ? recorded === -1 : recorded !== undefined && recorded === info.mtimeMs
+    })
+  }
+  for (const [dir, mtimeMs] of Object.entries(cache.dirs)) {
+    checks.push(async () => {
+      const info = await statFingerprint(dir)
+      return mtimeMs === -1 ? info === null : info !== null && info.mtimeMs === mtimeMs
+    })
+  }
+  for (const font of cache.fonts) {
+    checks.push(async () => {
+      const info = await statFingerprint(font.path)
+      return info !== null && info.size === font.size && info.mtimeMs === font.mtimeMs
+    })
+  }
+  const results = await mapLimit(checks, SCAN_CONCURRENCY, check => check())
+  return results.every(Boolean)
+}
+
+export interface ScanFontsOptions {
+  /** 覆盖平台判断，仅用于测试 */
+  platform?: NodeJS.Platform
+  /** 覆盖字体名解析，仅用于测试观察增量解析行为 */
+  parseFont?: (path: string, preferredLangId?: number) => Promise<FontNames>
+}
+
+export async function scanFontDirs(
+  dirs: string[],
+  preferredLangId?: number,
+  cacheFile?: string,
+  options: ScanFontsOptions = {}
+): Promise<SystemFontInfo[]> {
+  const language = preferredLangId ?? null
+  const platform = options.platform ?? process.platform
+  const parseFont = options.parseFont ?? readFontNames
+
+  const cached = cacheFile ? await readCache(cacheFile) : null
+  // 快捷路径：目录和文件指纹都没变，说明解析结果仍然有效
+  if (cached && cached.language === language && await cacheMatchesDisk(cached, dirs, platform)) {
+    return cached.fonts.map(toSystemFont)
+  }
+
+  const tree: FontTree = { files: [], dirs: {} }
+  for (const dir of dirs) await listFontFiles(dir, tree, platform)
+  const files = uniqueFontFiles(tree.files, platform)
+
+  // 目录或文件有变化：重新枚举，但只重新解析指纹变化的文件
+  const previous = new Map<string, CachedFont>()
+  if (cached && cached.language === language) {
+    for (const font of cached.fonts) previous.set(pathKeyFor(platform, font.path), font)
+  }
+
+  const entries = await mapLimit(files, SCAN_CONCURRENCY, async file => {
+    const fingerprint = await statFingerprint(file)
+    const reuse = previous.get(pathKeyFor(platform, file))
+    if (reuse && fingerprint && reuse.size === fingerprint.size && reuse.mtimeMs === fingerprint.mtimeMs) {
+      // 命中也用当前枚举到的路径，避免缓存里保存的是重命名前的大小写拼写
+      return { ...reuse, path: file }
+    }
+    const { familyName, localizedName, styleName } = await parseFont(file, preferredLangId)
+    const displayName = localizedName || familyName || basename(file, extname(file))
+    return {
+      path: file,
+      name: displayName,
+      familyName: familyName || displayName,
+      styleName: styleName || undefined,
+      size: fingerprint?.size ?? 0,
+      mtimeMs: fingerprint?.mtimeMs ?? 0
+    } satisfies CachedFont
+  })
+  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+
+  if (cacheFile) {
+    // 等缓存落盘再返回：否则紧接着的扫描（切换语言、重启）可能读到尚未写完的缓存
+    await writeCache(cacheFile, { version: CACHE_VERSION, language, dirs: tree.dirs, fonts: entries })
+  }
+  return entries.map(toSystemFont)
 }
 
 export async function scanSystemFonts(
   preferredLangId?: number,
   cacheFile?: string
 ): Promise<SystemFontInfo[]> {
-  const language = preferredLangId ?? null
-  const dirs = defaultFontDirs()
-
-  // 只 stat 几个字体目录：目录 mtime 变化即认为字体集合变化，避免逐个文件 stat
-  const dirStats: Record<string, number> = {}
-  const dirFiles = await Promise.all(dirs.map(async dir => {
-    try {
-      dirStats[dir] = (await stat(dir)).mtimeMs
-    } catch {
-      dirStats[dir] = -1
-    }
-    return listFontFiles(dir)
-  }))
-
-  const seen = new Set<string>()
-  const files: string[] = []
-  for (const list of dirFiles) {
-    for (const file of list) {
-      const key = file.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      files.push(file)
-    }
-  }
-
-  if (cacheFile) {
-    const cached = await readCache(cacheFile)
-    if (
-      cached &&
-      cached.language === language &&
-      cached.fonts.length === files.length &&
-      sameDirs(cached.dirs, dirStats)
-    ) {
-      return cached.fonts
-    }
-  }
-
-  const entries = await mapLimit(files, SCAN_CONCURRENCY, async file => {
-    const { familyName, localizedName, styleName } = await readFontNames(file, preferredLangId)
-    const displayName = localizedName || familyName || basename(file, extname(file))
-    return {
-      path: file,
-      name: displayName,
-      familyName: familyName || displayName,
-      styleName: styleName || undefined
-    }
-  })
-  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-
-  if (cacheFile) {
-    void writeCache(cacheFile, { version: CACHE_VERSION, language, dirs: dirStats, fonts: entries })
-  }
-  return entries
+  return scanFontDirs(defaultFontDirs(), preferredLangId, cacheFile)
 }
 
 export async function readSystemFont(path: string): Promise<Uint8Array | null> {
