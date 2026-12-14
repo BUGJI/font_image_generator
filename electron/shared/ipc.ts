@@ -22,12 +22,22 @@ export interface ChooseFolderResult {
 
 export type FileConflictMode = 'rename' | 'overwrite' | 'skip'
 
+export type SaveFileStatus = 'saved' | 'skipped' | 'failed'
+
+export interface SaveFileOutcome {
+  /** 渲染进程请求的文件名（未经主进程清洗） */
+  name: string
+  status: SaveFileStatus
+  error?: string
+}
+
 export interface SaveFilesResult {
   canceled: boolean
   path?: string
   count?: number
   skipped?: number
-  errors?: string[]
+  /** 每个文件的写入结果，用于区分「渲染失败」和「写入失败」 */
+  outcomes?: SaveFileOutcome[]
 }
 
 export interface SaveZipResult {

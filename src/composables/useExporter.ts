@@ -3,9 +3,13 @@ import { toCanvas } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
 import { formatTimestamp } from '@/lib/filename'
+import { runExport, type ExportItem, type ExportItemResult, type RunExportResult } from '@/lib/exportRun'
 import type { ToastNotify } from '@/composables/useToast'
+import type { FileConflictMode } from '../../electron/shared/ipc'
 
 const SAVE_BATCH_SIZE = 20
+// 失败汇总里最多列出几项，其余用「等 N 项」概括
+const FAILURE_REPORT_LIMIT = 3
 
 type RenderOptions = NonNullable<Parameters<typeof toCanvas>[1]>
 
@@ -23,6 +27,12 @@ interface ExporterParams {
   exportRoot: Ref<HTMLElement | null>
 }
 
+interface RetryContext {
+  dir: string
+  timestamp: string
+  conflictMode: FileConflictMode
+}
+
 export function useExporter(params: ExporterParams) {
   const { rememberSaveLocation, lastSaveDir, fileConflictMode } = useSettings()
   const { t } = useI18n()
@@ -37,6 +47,10 @@ export function useExporter(params: ExporterParams) {
     total: 0,
     phase: 'render' as 'render' | 'zip'
   })
+
+  // 最近一次导出的失败项，用于「只重试失败项」
+  const failedItems = ref<ExportItemResult[]>([])
+  let retryContext: RetryContext | null = null
 
   const canCancel = computed(() => exportProgress.active && exportProgress.phase === 'render')
 
@@ -170,6 +184,127 @@ export function useExporter(params: ExporterParams) {
     return new Promise<void>(resolve => setTimeout(resolve, 0))
   }
 
+  function failedOf(run: RunExportResult) {
+    return run.results.filter(item => item.status === 'failed')
+  }
+
+  function failureDetails(failures: ExportItemResult[]) {
+    const parts = failures.slice(0, FAILURE_REPORT_LIMIT).map(item => t('status.exportItemFailed', {
+      tag: item.tag,
+      stage: item.stage === 'write' ? t('status.exportStageWrite') : t('status.exportStageRender')
+    }))
+    if (failures.length > FAILURE_REPORT_LIMIT) {
+      parts.push(t('status.exportMoreFailures', { count: failures.length - FAILURE_REPORT_LIMIT }))
+    }
+    return parts.join(' / ')
+  }
+
+  function logFailures(run: RunExportResult) {
+    const failures = failedOf(run)
+    if (failures.length === 0) return
+    // 完整清单（含 stage 与错误原因）留给开发者定位，界面上只展示摘要
+    console.error('[export] failed items', failures.map(item => ({
+      index: item.index,
+      tag: item.tag,
+      name: item.name,
+      stage: item.stage,
+      error: item.error
+    })))
+  }
+
+  async function runFolderItems(
+    items: ExportItem[],
+    dir: string,
+    timestamp: string,
+    conflictMode: FileConflictMode
+  ) {
+    const used = new Set<string>()
+    return runExport<Uint8Array>({
+      items,
+      batchSize: SAVE_BATCH_SIZE,
+      render: async item => {
+        const img = await renderImage(item.tag, item.index, timestamp)
+        return { name: img.name, data: new Uint8Array(await img.blob.arrayBuffer()) }
+      },
+      writeBatch: async files => {
+        const result = await window.electronAPI?.saveFiles(dir, files, conflictMode)
+        if (!result || result.canceled) {
+          return {
+            canceled: true,
+            outcomes: files.map(file => ({
+              name: file.name,
+              status: 'failed' as const,
+              error: 'write rejected'
+            }))
+          }
+        }
+        return { outcomes: result.outcomes ?? [] }
+      },
+      uniqueName: name => uniqueName(name, used),
+      onProgress: (done, total) => {
+        exportProgress.done = done
+        setTaskbarProgress(done / Math.max(1, total))
+      },
+      isCanceled: () => cancelRequested.value,
+      yieldToUi
+    })
+  }
+
+  function reportFolderRun(run: RunExportResult, context: RetryContext) {
+    const failures = failedOf(run)
+    failedItems.value = failures
+    retryContext = failures.length > 0 ? context : null
+    logFailures(run)
+
+    if (run.canceled) {
+      params.notify(t('status.exportCanceled', { count: run.saved }), { tone: 'warning' })
+      return
+    }
+    if (failures.length > 0) {
+      params.notify(t('status.savedPartial', {
+        ok: run.saved,
+        skipped: run.skipped,
+        failed: run.failed,
+        details: failureDetails(failures)
+      }), {
+        tone: 'error',
+        duration: 15000,
+        action: { label: t('status.retryFailedItems'), handler: () => { void retryFailedItems() } }
+      })
+      return
+    }
+    if (run.skipped > 0) {
+      params.notify(t('status.savedSkipped', {
+        count: run.saved,
+        skipped: run.skipped,
+        path: context.dir
+      }), { tone: 'warning' })
+      return
+    }
+    params.notify(t('status.saved', { count: run.saved, path: context.dir }), { tone: 'success' })
+  }
+
+  async function retryFailedItems() {
+    if (saving.value || !retryContext) return
+    const context = retryContext
+    const items = failedItems.value.map(item => ({ index: item.index, tag: item.tag }))
+    if (items.length === 0) return
+
+    saving.value = true
+    cancelRequested.value = false
+    beginProgress(items.length)
+    try {
+      const run = await runFolderItems(items, context.dir, context.timestamp, context.conflictMode)
+      reportFolderRun(run, context)
+    } catch (err) {
+      console.error(err)
+      params.notify(t('status.saveFailed'), { tone: 'error' })
+    } finally {
+      endProgress()
+      saving.value = false
+    }
+  }
+
   async function saveToFolder() {
     if (saving.value) return
     if (params.tags.value.length === 0) {
@@ -181,64 +316,19 @@ export function useExporter(params: ExporterParams) {
     try {
       const defaultPath = rememberSaveLocation.value ? lastSaveDir.value || undefined : undefined
       const folder = await window.electronAPI?.chooseFolder(defaultPath, t('status.chooseFolderTitle'))
-      if (!folder || folder.canceled) return
-      const dir = folder.path
-      if (!dir) return
+      if (!folder || folder.canceled || !folder.path) return
+      const context: RetryContext = {
+        dir: folder.path,
+        timestamp: formatTimestamp(),
+        conflictMode: fileConflictMode.value
+      }
 
       const items = collectItems()
-      const timestamp = formatTimestamp()
-      const conflictMode = fileConflictMode.value
-      const used = new Set<string>()
-      let saved = 0
-      let skipped = 0
-      let failed = 0
-      let rendered = 0
-      let canceled = false
-
       beginProgress(items.length)
+      const run = await runFolderItems(items, context.dir, context.timestamp, context.conflictMode)
 
-      // 每批只发一次 IPC，避免几百张图产生几百次进程间往返
-      for (let offset = 0; offset < items.length; offset += SAVE_BATCH_SIZE) {
-        if (cancelRequested.value) {
-          canceled = true
-          break
-        }
-        const batch = items.slice(offset, offset + SAVE_BATCH_SIZE)
-        const files: { name: string; data: Uint8Array }[] = []
-        for (const { index, tag } of batch) {
-          if (cancelRequested.value) {
-            canceled = true
-            break
-          }
-          const img = await renderImage(tag, index, timestamp)
-          rendered++
-          exportProgress.done = rendered
-          setTaskbarProgress(rendered / Math.max(1, items.length))
-          const name = uniqueName(img.name, used)
-          used.add(name)
-          files.push({ name, data: new Uint8Array(await img.blob.arrayBuffer()) })
-        }
-        if (canceled) break
-        const result = await window.electronAPI?.saveFiles(dir, files, conflictMode)
-        const ok = result && !result.canceled ? result.count ?? 0 : 0
-        const skip = result && !result.canceled ? result.skipped ?? 0 : 0
-        saved += ok
-        skipped += skip
-        failed += files.length - ok - skip
-        // 让出主线程，避免大批量导出时界面完全卡死
-        await yieldToUi()
-      }
-
-      if (rememberSaveLocation.value) lastSaveDir.value = dir
-      if (canceled) {
-        params.notify(t('status.exportCanceled', { count: saved }), { tone: 'warning' })
-      } else if (failed > 0) {
-        params.notify(t('status.savedPartial', { ok: saved, failed }), { tone: 'error' })
-      } else if (skipped > 0) {
-        params.notify(t('status.savedSkipped', { count: saved, skipped, path: dir }), { tone: 'warning' })
-      } else {
-        params.notify(t('status.saved', { count: saved, path: dir }), { tone: 'success' })
-      }
+      if (rememberSaveLocation.value) lastSaveDir.value = context.dir
+      reportFolderRun(run, context)
     } catch (err) {
       console.error(err)
       params.notify(t('status.saveFailed'), { tone: 'error' })
@@ -266,19 +356,38 @@ export function useExporter(params: ExporterParams) {
 
       beginProgress(items.length)
 
-      for (let i = 0; i < items.length; i++) {
-        if (cancelRequested.value) {
-          params.notify(t('status.zipCanceled'), { tone: 'warning' })
-          return
-        }
-        const { index, tag } = items[i]
-        const img = await renderImage(tag, index, timestamp)
-        const name = uniqueName(img.name, used)
-        used.add(name)
-        zip.file(name, await img.blob.arrayBuffer())
-        exportProgress.done = i + 1
-        setTaskbarProgress((i + 1) / Math.max(1, items.length))
-        await yieldToUi()
+      const run = await runExport<Blob>({
+        items,
+        batchSize: SAVE_BATCH_SIZE,
+        render: async item => {
+          const img = await renderImage(item.tag, item.index, timestamp)
+          return { name: img.name, data: img.blob }
+        },
+        writeBatch: async files => {
+          for (const file of files) {
+            zip.file(file.name, await file.data.arrayBuffer())
+          }
+          return {
+            outcomes: files.map(file => ({ name: file.name, status: 'saved' as const }))
+          }
+        },
+        uniqueName: name => uniqueName(name, used),
+        onProgress: (done, total) => {
+          exportProgress.done = done
+          setTaskbarProgress(done / Math.max(1, total))
+        },
+        isCanceled: () => cancelRequested.value,
+        yieldToUi
+      })
+
+      logFailures(run)
+      if (run.canceled) {
+        params.notify(t('status.zipCanceled'), { tone: 'warning' })
+        return
+      }
+      if (run.saved === 0) {
+        params.notify(t('status.generateFailed'), { tone: 'error' })
+        return
       }
 
       // 渲染完成，进入压缩阶段（压缩本身不可中断）
@@ -291,13 +400,20 @@ export function useExporter(params: ExporterParams) {
       const saveZip = window.electronAPI?.saveZip
       if (saveZip) {
         const result = await saveZip(zipName, new Uint8Array(await content.arrayBuffer()))
-        if (!result || result.canceled) {
-          return
-        }
-        params.notify(t('status.zipSaved', { count: items.length, path: result.path ?? '' }), { tone: 'success' })
+        if (!result || result.canceled) return
+        params.notify(t('status.zipSaved', { count: run.saved, path: result.path ?? '' }), { tone: 'success' })
       } else {
         downloadBlob(content, zipName)
-        params.notify(t('status.zipGenerated', { count: items.length }), { tone: 'success' })
+        params.notify(t('status.zipGenerated', { count: run.saved }), { tone: 'success' })
+      }
+
+      const failures = failedOf(run)
+      if (failures.length > 0) {
+        params.notify(t('status.zipPartial', {
+          ok: run.saved,
+          failed: run.failed,
+          details: failureDetails(failures)
+        }), { tone: 'warning', duration: 15000 })
       }
     } catch (err) {
       console.error(err)
@@ -344,10 +460,12 @@ export function useExporter(params: ExporterParams) {
     exportProgressView,
     exportText,
     exportSeedKey,
+    failedItems,
     saveToFolder,
     saveToZip,
     copyCurrentImage,
-    requestCancelExport
+    requestCancelExport,
+    retryFailedItems
   }
 }
 
