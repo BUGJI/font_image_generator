@@ -5,7 +5,7 @@ import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
 import { pathKey } from './pathKey'
 import { loadWindowState, saveWindowState, setWindowMemoryEnabled } from './windowState'
 import { sanitizeFileName } from '../../shared/filename'
-import type { FileConflictMode } from '../shared/ipc'
+import { FONT_BYTE_LIMIT, type FileConflictMode, type FontReadFailure } from '../shared/ipc'
 
 const isDev = !app.isPackaged
 
@@ -171,8 +171,10 @@ ipcMain.handle('fonts:list', async (_event, preferredLocale?: string) => {
 })
 
 ipcMain.handle('fonts:read', (_event, path: string) => {
-  if (typeof path !== 'string' || !allowedFontPaths.has(pathKey(path))) return null
-  return readSystemFont(path)
+  if (typeof path !== 'string' || !allowedFontPaths.has(pathKey(path))) {
+    return { ok: false, code: 'not-allowed' } satisfies FontReadFailure
+  }
+  return readSystemFont(path, FONT_BYTE_LIMIT)
 })
 
 ipcMain.handle('dialog:choose-folder', async (_event, defaultPath?: string, title?: string) => {

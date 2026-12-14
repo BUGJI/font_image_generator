@@ -35,9 +35,36 @@ export interface SaveZipResult {
   path?: string
 }
 
+/** 单个字体文件的读取上限：主进程读取前用它拒绝超大文件，渲染进程用它生成提示 */
+export const FONT_BYTE_LIMIT = 64 * 1024 * 1024
+
+export type FontReadErrorCode =
+  | 'not-allowed'
+  | 'not-found'
+  | 'permission'
+  | 'too-large'
+  | 'changed'
+  | 'read-failed'
+
+export interface FontReadFailure {
+  ok: false
+  code: FontReadErrorCode
+  /** 本次使用的上限，让提示文案跟随配置而不是写死数值 */
+  limitBytes?: number
+  /** 文件实际大小（已知时） */
+  sizeBytes?: number
+}
+
+export interface FontReadSuccess {
+  ok: true
+  data: Uint8Array
+}
+
+export type FontReadResult = FontReadSuccess | FontReadFailure
+
 export interface ElectronAPI {
   listSystemFonts: (preferredLocale?: string) => Promise<SystemFontInfo[]>
-  readSystemFont: (path: string) => Promise<Uint8Array | null>
+  readSystemFont: (path: string) => Promise<FontReadResult>
   chooseFolder: (defaultPath?: string, title?: string) => Promise<ChooseFolderResult>
   saveFiles: (
     dir: string,
