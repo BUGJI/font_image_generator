@@ -6,7 +6,7 @@ import RgbaPicker from '@/components/RgbaPicker.vue'
 import SegmentedControl from '@/components/fields/SegmentedControl.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
-import { DEFAULT_CANVAS, MAX_OFFSET, clampDimension } from '@/composables/useImageOptions'
+import { DEFAULT_CANVAS, MAX_CANVAS, MAX_OFFSET, clampDimension } from '@/composables/useImageOptions'
 import { useI18n, type MessageKey } from '@/i18n'
 
 const { t } = useI18n()
@@ -219,7 +219,7 @@ function isAligned(option: AlignOption) {
           :model-value="options.width"
           :label="t('splitter.width')"
           :min="16"
-          :max="8192"
+          :max="MAX_CANVAS"
           :wheel-step="8"
           integer
           suffix="px"
@@ -230,7 +230,7 @@ function isAligned(option: AlignOption) {
           :model-value="options.height"
           :label="t('splitter.height')"
           :min="16"
-          :max="8192"
+          :max="MAX_CANVAS"
           :wheel-step="8"
           integer
           suffix="px"

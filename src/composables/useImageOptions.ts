@@ -1,14 +1,14 @@
 import { reactive } from 'vue'
 import { clampNumber } from '@/lib/validate'
+import { MAX_CANVAS, MIN_CANVAS } from '@/lib/budget'
 
 export { clampNumber }
+export { MAX_CANVAS, MIN_CANVAS }
 
 export const DEFAULT_CANVAS = 512
 export const DEFAULT_SCALE = 0.2
 export const DEFAULT_TEXT_COLOR = '#222222ff'
 export const DEFAULT_BG_COLOR = '#ffffffff'
-export const MIN_CANVAS = 16
-export const MAX_CANVAS = 8192
 export const MAX_OFFSET = 4096
 export const MIN_FONT_SIZE = 1
 export const MAX_FONT_SIZE = MAX_CANVAS
