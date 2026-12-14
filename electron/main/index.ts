@@ -5,7 +5,7 @@ import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
 import { pathKey } from './pathKey'
 import { loadWindowState, saveWindowState, setWindowMemoryEnabled } from './windowState'
 import { sanitizeFileName } from '../../shared/filename'
-import { FONT_BYTE_LIMIT, type FileConflictMode, type FontReadFailure } from '../shared/ipc'
+import { FONT_BYTE_LIMIT, type FileConflictMode, type FontReadFailure, type SaveFileOutcome } from '../shared/ipc'
 
 const isDev = !app.isPackaged
 
@@ -204,23 +204,27 @@ ipcMain.handle('files:save-images', async (
     conflictMode === 'overwrite' || conflictMode === 'skip' ? conflictMode : 'rename'
   let count = 0
   let skipped = 0
-  const errors: string[] = []
+  const outcomes: SaveFileOutcome[] = []
   for (const file of files) {
+    // 用请求时的原始名回传结果，渲染进程才能把写入结果映射回具体条目
+    const requested = typeof file?.name === 'string' && file.name ? file.name : 'image'
     try {
-      const name = safeFileName(file?.name)
+      const name = safeFileName(requested)
       const target = join(dir, name)
       if (mode === 'skip' && await fileExists(target)) {
         skipped++
+        outcomes.push({ name: requested, status: 'skipped' })
         continue
       }
       const finalPath = mode === 'rename' ? await uniqueFilePath(dir, name) : target
       await writeFile(finalPath, file.data)
       count++
+      outcomes.push({ name: requested, status: 'saved' })
     } catch (err) {
-      errors.push(`${file?.name ?? 'unknown'}: ${(err as Error).message}`)
+      outcomes.push({ name: requested, status: 'failed', error: (err as Error).message })
     }
   }
-  return { canceled: false, path: dir, count, skipped, errors }
+  return { canceled: false, path: dir, count, skipped, outcomes }
 })
 
 ipcMain.handle('dialog:save-zip', async (_event, defaultName: string, data: Uint8Array) => {
