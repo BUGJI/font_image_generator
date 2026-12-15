@@ -20,7 +20,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "devDependencies": {
     "@floating-ui/vue": "^2.0.1",
     "@playwright/test": "^1.66.0",
@@ -42,7 +42,7 @@
     "vue-tsc": "^3.3.10"
   },
   "build": {
-    "appId": "com.example.font-generate",
+    "appId": "com.bugji.fontgenerate",
     "productName": "Font Generate",
     "electronDist": "node_modules/electron/dist",
     "copyright": "Copyright © 2026",
@@ -51,8 +51,12 @@
     },
     "files": [
       "dist/**/*",
-      "dist-electron/**/*"
+      "dist-electron/**/*",
+      "LICENSE"
     ],
+    "nsis": {
+      "guid": "3ebbf0d6-52b0-5978-9972-f54d6fe0be35"
+    },
     "mac": {
       "category": "public.app-category.utilities",
       "icon": "build/icon.png"
