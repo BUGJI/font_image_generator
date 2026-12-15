@@ -30,6 +30,7 @@ npm run test:e2e:ci
 | `e2e/font-and-render.spec.ts` | 扫描固定字体目录 → 字体列表区分 TTC 字体面 → 选择不同 faceIndex 真正切换 @font-face 渲染 → 普通 TTF 无回归 |
 | `e2e/workspace-and-tags.spec.ts` | 标签单击 / Ctrl 多选、拖拽排序、Undo/Redo 与操作分支；工作区自动保存、关闭重启后恢复；损坏 localStorage 时的提示、原始数据导出与继续编辑 |
 | `e2e/export.spec.ts` | 单张保存到目录；批量导出中单项写入失败隔离与失败提示；ZIP 批量导出内容；预览与导出 PNG 的尺寸及像素一致性 |
+| `e2e/render-spec.spec.ts` | 统一 Render Specification 下带效果与随机种子的预览 / 导出像素一致性；分割词随机结果独立；重载后同种子逐字节复现 |
 
 ## 失败时会保留什么
 

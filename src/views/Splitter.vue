@@ -39,9 +39,8 @@ const image = useImageOptions(saved?.options, () => refreshPreview())
 const fonts = useFontLibrary({ onChange: () => refreshPreview() })
 const style = useTextStyle({
   options: image.options,
-  getCanvasWidth: image.getCanvasWidth,
-  getCanvasHeight: image.getCanvasHeight,
   loadedFontName: fonts.loadedFontName,
+  isCustomFont: fonts.isCustomFont,
   bold: fonts.bold,
   italic: fonts.italic,
   saved,
@@ -61,10 +60,7 @@ const preview = usePreviewStage({
   options: image.options,
   getCanvasWidth: image.getCanvasWidth,
   getCanvasHeight: image.getCanvasHeight,
-  fontSize: style.fontSize,
-  buildFontString: style.buildFontString,
-  getTextExtraBounds: style.getTextExtraBounds,
-  hasCustomTransform: style.hasCustomTransform,
+  resolveText: style.resolveText,
   buildFilename,
   previewBox
 })
@@ -128,8 +124,14 @@ watch(
 // 首次加载时把 v1 数据写入 v2，避免一直停留在旧 key
 persistence.schedule()
 
-const { saving, exportText, exportSeedKey } = exporter
-const { previewRootStyle, previewTextStyle, letterEffect } = style
+const { saving, exportText, exportIndex, exportSeedKey } = exporter
+const { letterEffect } = style
+// 导出节点同样由统一 Resolver 解析，只切换当前导出的文本与 seedKey
+const resolvedExport = computed(() => style.resolveText(
+  exportText.value,
+  exportIndex.value,
+  exportSeedKey.value || undefined
+))
 
 const isCompact = useMediaQuery('(max-width: 1279px)')
 const sideLeft = ref<HTMLElement | null>(null)
@@ -219,12 +221,13 @@ onMounted(() => {
 
     <!-- 隐藏导出节点 -->
     <div class="export-holder">
-      <div ref="exportRoot" class="export-root" :style="previewRootStyle">
-        <div class="export-text" :style="previewTextStyle">
+      <div ref="exportRoot" class="export-root" :style="resolvedExport.rootStyle">
+        <div class="export-text" :style="resolvedExport.textStyle">
           <LetterText
             :text="exportText"
             :effect="letterEffect"
             :seed-key="exportSeedKey"
+            :resolution="resolvedExport.letter"
           />
         </div>
       </div>

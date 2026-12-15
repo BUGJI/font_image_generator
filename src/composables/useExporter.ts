@@ -12,6 +12,7 @@ import {
   shouldWarnExportBudget
 } from '@/lib/budget'
 import { runExport, type ExportItem, type ExportItemResult, type RunExportResult } from '@/lib/exportRun'
+import { createRenderSeedKey } from '@/lib/render'
 import type { ToastNotify } from '@/composables/useToast'
 import type { FileConflictMode } from '../../electron/shared/ipc'
 
@@ -48,6 +49,7 @@ export function useExporter(params: ExporterParams) {
   const saving = ref(false)
   const cancelRequested = ref(false)
   const exportText = ref('')
+  const exportIndex = ref(0)
   const exportSeedKey = ref('')
   const exportProgress = reactive({
     active: false,
@@ -156,8 +158,9 @@ export function useExporter(params: ExporterParams) {
     if (!root) throw new Error('export root not ready')
 
     exportText.value = tag
+    exportIndex.value = index
     // 与预览的 seedKey 规则保持一致：同一分割词每次导出得到同一组静态随机值
-    exportSeedKey.value = `${index}:${tag}`
+    exportSeedKey.value = createRenderSeedKey(index, tag)
     await nextTick()
 
     const renderOptions: RenderOptions = {
@@ -604,6 +607,7 @@ export function useExporter(params: ExporterParams) {
     canCancel,
     exportProgressView,
     exportText,
+    exportIndex,
     exportSeedKey,
     failedItems,
     saveToFolder,

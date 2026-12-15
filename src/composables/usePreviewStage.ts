@@ -12,13 +12,18 @@ import { useI18n } from '@/i18n'
 import { useSettings } from '@/composables/useSettings'
 import { maxMeasurement, measureTag, measureTags } from '@/lib/textMetrics'
 import {
-  MAX_OFFSET,
-  clampDimension,
-  clampFontSize,
-  clampNumber,
   clampScale,
   type ImageOptions
 } from '@/composables/useImageOptions'
+import {
+  computeAlignmentOffsets,
+  computeAutoFitWidth,
+  computeFitFontSize,
+  createRenderSeedKey,
+  isTextOverflowing,
+  type ResolvedRenderSpec,
+  type ResolveRenderOptions
+} from '@/lib/render'
 
 type ZoomMode = 'fit' | 'actual' | 'custom'
 
@@ -31,10 +36,12 @@ interface PreviewStageParams {
   options: ImageOptions
   getCanvasWidth: () => number
   getCanvasHeight: () => number
-  fontSize: Ref<number>
-  buildFontString: (size: number) => string
-  getTextExtraBounds: () => { x: number; y: number }
-  hasCustomTransform?: ComputedRef<boolean>
+  resolveText: (
+    text: string,
+    index: number,
+    seedKey?: string,
+    resolveOptions?: ResolveRenderOptions
+  ) => ResolvedRenderSpec
   buildFilename: (tag: string, index: number) => string
   previewBox: Ref<HTMLElement | null>
 }
@@ -70,8 +77,8 @@ export function usePreviewStage(params: PreviewStageParams) {
     return customZoom.value
   })
 
-  function setFont(ctx: CanvasRenderingContext2D, fontSize: number) {
-    ctx.font = params.buildFontString(fontSize)
+  function setFont(ctx: CanvasRenderingContext2D, resolved: ResolvedRenderSpec) {
+    ctx.font = resolved.fontString
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
   }
@@ -82,7 +89,7 @@ export function usePreviewStage(params: PreviewStageParams) {
     const tag = count > 0 ? params.tags.value[index] : ''
     previewText.value = tag
     // 和导出共用同一拼接规则，逐字随机在预览与成图之间保持一致
-    previewSeedKey.value = count > 0 ? `${index}:${tag}` : tag
+    previewSeedKey.value = count > 0 ? createRenderSeedKey(index, tag) : tag
     previewFilename.value = tag ? params.buildFilename(tag, index) : '-'
   }
 
@@ -122,8 +129,9 @@ export function usePreviewStage(params: PreviewStageParams) {
       warningVisible.value = false
       return
     }
+    const resolved = params.resolveText('', 0)
     // 自定义 transform（3D 旋转等）会改变实际占位，按纯文本度量判断会误报
-    if (params.hasCustomTransform?.value) {
+    if (resolved.hasGeometryTransform) {
       overflowIndices.value = []
       warningVisible.value = false
       return
@@ -132,28 +140,12 @@ export function usePreviewStage(params: PreviewStageParams) {
     const ctx = measureCanvas.getContext('2d')
     if (!ctx) return
 
-    const canvasWidth = params.getCanvasWidth()
-    const canvasHeight = params.getCanvasHeight()
-    const letterSpacing = Number(params.options.letterSpacing) || 0
-    const fontSize = params.fontSize.value
-    const lineHeight = fontSize * (Number(params.options.lineHeight) > 0 ? Number(params.options.lineHeight) : 1.2)
-    const extra = params.getTextExtraBounds()
-    setFont(ctx, fontSize)
-    const centerX = canvasWidth / 2 + (Number(params.options.x) || 0)
-    const centerY = canvasHeight / 2 + (Number(params.options.y) || 0)
+    setFont(ctx, resolved)
     const truncated: number[] = []
-    const measurements = measureTags(ctx, tags, letterSpacing)
+    const measurements = measureTags(ctx, tags, resolved.layout.letterSpacing)
 
     measurements.forEach((measurement, index) => {
-      const totalTextHeight = lineHeight * measurement.lines
-      const halfW = measurement.width / 2 + Math.abs(letterSpacing) / 2 + extra.x
-      const halfH = totalTextHeight / 2 + extra.y
-      if (
-        centerX - halfW < 0 || centerX + halfW > canvasWidth ||
-        centerY - halfH < 0 || centerY + halfH > canvasHeight
-      ) {
-        truncated.push(index)
-      }
+      if (isTextOverflowing(resolved.layout, measurement)) truncated.push(index)
     })
 
     overflowIndices.value = truncated
@@ -181,42 +173,20 @@ export function usePreviewStage(params: PreviewStageParams) {
     const ctx = measureCanvas.getContext('2d')
     if (!ctx) return
 
-    const canvasWidth = params.getCanvasWidth()
-    const canvasHeight = params.getCanvasHeight()
-    const letterSpacing = Number(params.options.letterSpacing) || 0
-    const fontSize = params.fontSize.value
-    const lineHeightRatio = Number(params.options.lineHeight) > 0
-      ? Number(params.options.lineHeight)
-      : 1.2
-    setFont(ctx, fontSize)
+    const resolved = params.resolveText('', 0)
+    setFont(ctx, resolved)
 
     const { width: maxWidth, lines: maxLines } = maxMeasurement(
-      measureTags(ctx, tags, letterSpacing)
+      measureTags(ctx, tags, resolved.layout.letterSpacing)
     )
-    if (maxWidth <= 0) return
+    const target = computeFitFontSize(resolved.layout, { width: maxWidth, lines: maxLines })
+    if (target === null) return
 
-    const extra = params.getTextExtraBounds()
-    const centerX = canvasWidth / 2 + (Number(params.options.x) || 0)
-    const centerY = canvasHeight / 2 + (Number(params.options.y) || 0)
-    // 效果外扩和字间距不随字号线性缩放，先从可用空间里扣掉，再算文本本身能放多大
-    const availableHalfWidth = Math.min(centerX, canvasWidth - centerX)
-      - extra.x
-      - Math.abs(letterSpacing) / 2
-    const availableHalfHeight = Math.min(centerY, canvasHeight - centerY) - extra.y
-    if (availableHalfWidth <= 0 || availableHalfHeight <= 0) return
-
-    const ratio = Math.min(
-      availableHalfWidth / (maxWidth / 2),
-      availableHalfHeight / (fontSize * lineHeightRatio * maxLines / 2)
-    )
-    if (!Number.isFinite(ratio) || ratio <= 0) return
-
-    const target = clampFontSize(Math.floor(fontSize * ratio * 0.98))
     if (params.options.fontSizeMode === 'fixed') {
       params.options.fontSize = target
     } else {
       params.options.scale = clampScale(
-        Math.round((target / Math.max(1, canvasHeight * 0.8)) * 1000) / 1000,
+        Math.round((target / Math.max(1, resolved.layout.canvasHeight * 0.8)) * 1000) / 1000,
         0.05
       )
     }
@@ -343,13 +313,11 @@ export function usePreviewStage(params: PreviewStageParams) {
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const letterSpacing = Number(params.options.letterSpacing) || 0
-    const fontSize = params.fontSize.value
-    const extra = params.getTextExtraBounds()
-    setFont(ctx, fontSize)
-    const maxW = maxMeasurement(measureTags(ctx, params.tags.value, letterSpacing)).width
+    const resolved = params.resolveText('', 0)
+    setFont(ctx, resolved)
+    const maxW = maxMeasurement(measureTags(ctx, params.tags.value, resolved.layout.letterSpacing)).width
     if (maxW > 0) {
-      params.options.width = clampDimension(Math.ceil((maxW + Math.abs(letterSpacing) + extra.x * 2) * 1.1))
+      params.options.width = computeAutoFitWidth(resolved.layout, maxW)
       updatePreview()
     }
   }
@@ -357,48 +325,24 @@ export function usePreviewStage(params: PreviewStageParams) {
   function currentTextMetrics() {
     const tags = params.tags.value
     if (tags.length === 0) return null
-    const tag = tags[params.currentIndex.value % tags.length] ?? ''
+    const index = params.currentIndex.value % tags.length
+    const tag = tags[index] ?? ''
     if (!tag) return null
     if (!measureCanvas) measureCanvas = document.createElement('canvas')
     const ctx = measureCanvas.getContext('2d')
     if (!ctx) return null
 
-    const canvasWidth = params.getCanvasWidth()
-    const canvasHeight = params.getCanvasHeight()
-    const letterSpacing = Number(params.options.letterSpacing) || 0
-    const fontSize = params.fontSize.value
-    const lineHeight = fontSize * (Number(params.options.lineHeight) > 0
-      ? Number(params.options.lineHeight)
-      : 1.2)
-    const extra = params.getTextExtraBounds()
-    setFont(ctx, fontSize)
-    const measurement = measureTag(ctx, tag, letterSpacing)
-    const halfW = measurement.width / 2 + Math.abs(letterSpacing) / 2 + extra.x
-    const halfH = lineHeight * measurement.lines / 2 + extra.y
-    return { canvasWidth, canvasHeight, halfW, halfH }
-  }
-
-  function clampOffset(value: number) {
-    return Math.round(clampNumber(value, -MAX_OFFSET, MAX_OFFSET, 0))
+    const resolved = params.resolveText(tag, index)
+    setFont(ctx, resolved)
+    const measurement = measureTag(ctx, tag, resolved.layout.letterSpacing)
+    return { layout: resolved.layout, measurement }
   }
 
   // 只在文本/字体/画布变化时测量九宫格偏移；拖动 X/Y 时只做数值比较
   const alignmentOffsets = computed(() => {
     const metrics = currentTextMetrics()
     if (!metrics) return null
-    const { canvasWidth, canvasHeight, halfW, halfH } = metrics
-    return {
-      horizontal: {
-        left: clampOffset(halfW - canvasWidth / 2),
-        center: 0,
-        right: clampOffset(canvasWidth / 2 - halfW)
-      },
-      vertical: {
-        top: clampOffset(halfH - canvasHeight / 2),
-        middle: 0,
-        bottom: clampOffset(canvasHeight / 2 - halfH)
-      }
-    }
+    return computeAlignmentOffsets(metrics.layout, metrics.measurement)
   })
 
   const ALIGN_TOLERANCE = 1

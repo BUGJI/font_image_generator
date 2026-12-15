@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import {
   isLetterEffectActive,
   resolveLetterLines,
-  type LetterEffect
+  type LetterEffect,
+  type LetterLine
 } from '@/lib/letterEffects'
 
 const props = defineProps<{
@@ -11,12 +12,23 @@ const props = defineProps<{
   effect: LetterEffect
   /** 分割词标识；seedScope 为 tag 时用来派生独立随机种子 */
   seedKey?: string
+  /** Render Resolver 已解析好的逐字结果；传入后不再在组件内重复解析 */
+  resolution?: {
+    active: boolean
+    lines: LetterLine[]
+  }
 }>()
 
-const active = computed(() => isLetterEffectActive(props.effect))
-const lines = computed(() => (
-  active.value ? resolveLetterLines(props.text, props.effect, props.seedKey) : []
-))
+const resolved = computed(() => {
+  if (props.resolution) return props.resolution
+  const active = isLetterEffectActive(props.effect)
+  return {
+    active,
+    lines: active ? resolveLetterLines(props.text, props.effect, props.seedKey) : []
+  }
+})
+const active = computed(() => resolved.value.active)
+const lines = computed(() => resolved.value.lines)
 </script>
 
 <template>
