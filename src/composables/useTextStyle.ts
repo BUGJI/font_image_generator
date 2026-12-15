@@ -15,9 +15,16 @@ import type { ImageOptions } from '@/composables/useImageOptions'
 import {
   createRenderSpec,
   resolveRenderSpec,
+  type RenderFormat,
   type ResolveRenderOptions,
-  type ResolvedRenderSpec
+  type ResolvedRenderSpec,
+  type WorkspaceTextRenderState
 } from '@/lib/render'
+
+export interface ResolveTextOptions extends ResolveRenderOptions {
+  /** 目标输出格式覆盖（例如复制到剪贴板时强制 PNG）；不传则使用当前工作区格式 */
+  format?: RenderFormat
+}
 
 interface TextStyleParams {
   options: ImageOptions
@@ -25,27 +32,28 @@ interface TextStyleParams {
   isCustomFont?: Ref<boolean>
   bold: Ref<boolean>
   italic: Ref<boolean>
-  saved?: {
-    customCss?: unknown
-    effects?: unknown
-    letterEffect?: unknown
-    underline?: unknown
-    strikethrough?: unknown
-  } | null
+  /** 已完成规范化的文本样式初始状态；不传时使用空状态 */
+  initial?: WorkspaceTextRenderState | null
   onChange?: () => void
 }
 
 export function useTextStyle(params: TextStyleParams) {
-  const { options, loadedFontName, bold, italic, saved } = params
+  const { options, loadedFontName, bold, italic, initial } = params
   const isCustomFont = params.isCustomFont ?? ref(false)
 
-  const customFontStyle = ref(
-    saved && typeof saved.customCss === 'string' ? saved.customCss : ''
+  const customFontStyle = ref(initial?.customCss ?? '')
+  const effects = ref<TextEffect[]>(
+    initial
+      ? initial.effects.map(effect => ({ ...effect, params: { ...effect.params } }))
+      : sanitizeEffects(undefined)
   )
-  const effects = ref<TextEffect[]>(sanitizeEffects(saved?.effects))
-  const letterEffect = ref<LetterEffect>(sanitizeLetterEffect(saved?.letterEffect))
-  const underline = ref(saved?.underline === true)
-  const strikethrough = ref(saved?.strikethrough === true)
+  const letterEffect = ref<LetterEffect>(
+    initial
+      ? { ...initial.letterEffect, palette: [...initial.letterEffect.palette] }
+      : sanitizeLetterEffect(undefined)
+  )
+  const underline = ref(initial?.underline === true)
+  const strikethrough = ref(initial?.strikethrough === true)
 
   // 效果参数是嵌套对象，统一在这里触发越界检查，UI 只负责改值
   watch(effects, () => params.onChange?.(), { deep: true })
@@ -56,13 +64,14 @@ export function useTextStyle(params: TextStyleParams) {
     text: string,
     index: number,
     seedKey?: string,
-    resolveOptions?: ResolveRenderOptions
+    resolveOptions?: ResolveTextOptions
   ): ResolvedRenderSpec {
+    const { format, ...rendererOptions } = resolveOptions ?? {}
     const spec = createRenderSpec({
       text,
       index,
       seedKey,
-      options,
+      options: format ? { ...options, format } : options,
       font: {
         family: loadedFontName.value,
         isCustom: isCustomFont.value,
@@ -75,7 +84,7 @@ export function useTextStyle(params: TextStyleParams) {
       underline: underline.value,
       strikethrough: strikethrough.value
     })
-    return resolveRenderSpec(spec, resolveOptions)
+    return resolveRenderSpec(spec, rendererOptions)
   }
 
   // 样式、字号与外扩边界与文本内容无关，用空文本解析一次即可供设置面板与预览共用
@@ -84,18 +93,11 @@ export function useTextStyle(params: TextStyleParams) {
   const fontSize = computed(() => baseResolved.value.fontSize)
   const customFontSize = computed(() => baseResolved.value.customFontSize)
   const fontSizeFromCss = computed(() => baseResolved.value.fontSizeFromCss)
-  const previewRootStyle = computed(() => baseResolved.value.rootStyle)
-  const previewTextStyle = computed(() => baseResolved.value.textStyle)
-  const hasCustomTransform = computed(() => baseResolved.value.hasGeometryTransform)
   const customCssConflicts = computed(() => baseResolved.value.customCssConflicts)
   const effectConflicts = computed(() => baseResolved.value.resolvedEffects.conflicts)
   const generatedCss = computed(() => baseResolved.value.generatedCss)
   const customCssErrors = computed(() => baseResolved.value.customCss.errors)
   const customCssWarnings = computed(() => baseResolved.value.customCss.warnings)
-
-  function getTextExtraBounds() {
-    return baseResolved.value.layout.extra
-  }
 
   function toggleDecoration(kind: 'underline' | 'strikethrough') {
     if (kind === 'underline') underline.value = !underline.value
@@ -145,10 +147,6 @@ export function useTextStyle(params: TextStyleParams) {
     fontSize,
     customFontSize,
     fontSizeFromCss,
-    hasCustomTransform,
-    previewRootStyle,
-    previewTextStyle,
-    getTextExtraBounds,
     resolveText,
     toggleDecoration,
     addEffect,

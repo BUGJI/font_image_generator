@@ -12,6 +12,7 @@ import {
   loadWorkspaceDetailed,
   useWorkspacePersistence
 } from '@/composables/useWorkspace'
+import { createWorkspaceRenderState } from '@/lib/render'
 import { useFilename } from '@/composables/useFilename'
 import { useSettings } from '@/composables/useSettings'
 import { useImageOptions } from '@/composables/useImageOptions'
@@ -33,9 +34,10 @@ import { useEditorShortcuts } from '@/composables/useEditorShortcuts'
 const { t } = useI18n()
 
 const { workspace: saved, issue: workspaceIssue } = loadWorkspaceDetailed()
+const initial = createWorkspaceRenderState(saved)
 let refreshPreview = () => {}
 
-const image = useImageOptions(saved?.options, () => refreshPreview())
+const image = useImageOptions(initial.options, () => refreshPreview())
 const fonts = useFontLibrary({ onChange: () => refreshPreview() })
 const style = useTextStyle({
   options: image.options,
@@ -43,11 +45,11 @@ const style = useTextStyle({
   isCustomFont: fonts.isCustomFont,
   bold: fonts.bold,
   italic: fonts.italic,
-  saved,
+  initial: initial.text,
   onChange: () => refreshPreview()
 })
 const tags = useSplitterTags({
-  initialTags: saved?.tags,
+  initialTags: initial.tags,
   notify: showToast,
   onChange: () => refreshPreview()
 })
@@ -75,11 +77,8 @@ const exporter = useExporter({
   tags: tags.tagTexts,
   saveIndices: tags.saveIndices,
   getActiveIndex: () => tags.currentCharIndex.value,
-  getCanvasWidth: image.getCanvasWidth,
-  getCanvasHeight: image.getCanvasHeight,
-  format: () => image.options.format,
+  resolveText: style.resolveText,
   buildFilename,
-  isCustomFont: fonts.isCustomFont,
   resolveFontEmbedCss: fonts.resolveFontEmbedCss,
   notify: showToast,
   exportRoot
@@ -124,14 +123,8 @@ watch(
 // 首次加载时把 v1 数据写入 v2，避免一直停留在旧 key
 persistence.schedule()
 
-const { saving, exportText, exportIndex, exportSeedKey } = exporter
+const { saving, exportText, resolvedExport } = exporter
 const { letterEffect } = style
-// 导出节点同样由统一 Resolver 解析，只切换当前导出的文本与 seedKey
-const resolvedExport = computed(() => style.resolveText(
-  exportText.value,
-  exportIndex.value,
-  exportSeedKey.value || undefined
-))
 
 const isCompact = useMediaQuery('(max-width: 1279px)')
 const sideLeft = ref<HTMLElement | null>(null)
@@ -226,7 +219,7 @@ onMounted(() => {
           <LetterText
             :text="exportText"
             :effect="letterEffect"
-            :seed-key="exportSeedKey"
+            :seed-key="resolvedExport.letter.seedKey"
             :resolution="resolvedExport.letter"
           />
         </div>

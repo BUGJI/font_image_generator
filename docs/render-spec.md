@@ -13,7 +13,7 @@
 
 迁移遵循增量原则：先建立 Specification / Resolver 并接入现有预览、导出链路，不要求一次性重写 composable。
 
-## 当前进度（第一步已完成）
+## 当前进度（Spec / Resolver 与导出 Backend 已落地）
 
 已落地模块：
 
@@ -21,6 +21,8 @@
 | --- | --- |
 | `src/lib/render/spec.ts` | `RenderSpec` 类型、版本号、`createRenderSpec` 规范化、`createRenderSeedKey` |
 | `src/lib/render/resolver.ts` | `resolveRenderSpec`、`resolveRenderLetters`、几何边界 / 自适应辅助函数 |
+| `src/lib/render/exportBackend.ts` | `createExportBackend`：按 `ResolvedRenderSpec` 生成 html-to-image 选项、嵌入自定义字体、JPEG 白底合成与 Canvas 编码 |
+| `src/lib/render/workspace.ts` | `createWorkspaceRenderState`：把工作区 / 导入文件里的原始字段一次性规范成 UI 与 RenderSpec 共用的初始状态 |
 | `src/lib/imageOptions.ts` | 图像选项默认值、范围校验与 `normalizeImageOptions`（`useImageOptions` 保留旧导出路径） |
 
 已接入的现有链路：
@@ -30,6 +32,10 @@
 - `PreviewStage.vue` 与 `Splitter.vue`（隐藏导出节点）都直接消费 Resolver 的 `rootStyle` / `textStyle` / `letter`，DOM 层不再各自拼样式。
 - `usePreviewStage` 与 `useExporter` 共用 `createRenderSeedKey(index, text)`，逐字随机结果由 Resolver 统一解析后传给 `LetterText`。
 - 预览动画只通过 `resolveRenderLetters({ letterPhaseOffset })` 重算逐字相位，不改写规范本身，也不会每帧重复解析 CSS / 效果器。
+- `useExporter` 只负责批量调度、进度与 IO：隐藏导出节点与 `ExportBackend` 共用 `resolvedExport` 这一份解析结果，画布尺寸、输出格式与自定义字体判断全部取自 `resolvedExport.spec`，不再读取 UI 状态拼 `toCanvas` 选项。
+- 临时输出格式通过 `resolveText(..., { format })` 覆盖并重新解析 Spec（例如复制到剪贴板强制 PNG），不会修改工作区选项。
+- `Splitter.vue` 只把 `createWorkspaceRenderState(saved)` 的结果交给 `useImageOptions` / `useTextStyle` / `useSplitterTags`，不再让各 composable 各自判断 `unknown` 存档字段；空工作区与损坏字段走同一条默认值路径。
+- `useTextStyle` 只接收规范化后的 `WorkspaceTextRenderState`，并移除了不再被组件使用的 `previewRootStyle` / `previewTextStyle` / `hasCustomTransform` / `getTextExtraBounds` 兼容接口。
 
 ## Spec 字段
 
@@ -100,20 +106,38 @@ Resolver 输出 `customCssConflicts`，标记被自定义 CSS 覆盖的设置项
   - 相同 seed 复现、tag / text 作用域种子分离
   - 预览动画只重算逐字相位
   - 几何边界、自适应字号、自动宽度、对齐偏移
+- 单元测试 `src/lib/__tests__/exportBackend.test.ts`
+  - 从 ResolvedRenderSpec 生成画布选项与自定义字体嵌入分支
+  - 仅 JPEG 做白底合成、PNG / WebP 直接编码、编码或抓取失败处理
+  - 目标格式覆盖重新解析 Spec 且不修改工作区选项
+- 单元测试 `src/lib/__tests__/workspaceRenderState.test.ts`
+  - 空工作区默认值、损坏字段回退、标签过滤
+  - 工作区选项 / 效果器 / 逐字效果 / 装饰线一次性规范化
 - E2E 视觉回归 `e2e/render-spec.spec.ts`
   - 带阴影 / 描边 / 随机抖动的工作区：预览与导出 PNG 像素一致
   - 不同分割词得到不同随机结果
   - 重新加载同一工作区再次导出，结果逐字节一致
+  - 预览逐字动画持续推进时，导出仍使用静态相位且两次导出逐字节一致
+- E2E 固定基线 `e2e/visual-regression.spec.ts` + `e2e/baselines/`
+  - 使用固定测试字体 `FontGen Fixture Sans`，避免依赖机器系统字体
+  - 覆盖自定义 CSS 覆盖（固定字号 / 颜色 / 字间距 / 旋转）+ 阴影与描边、`seedScope: 'tag'` 抖动、`seedScope: 'text'` 波浪渐变、JPEG 白底合成、WebP 固定字号 / 偏移 / 行距
+  - 每个场景比较导出结果与 PNG 基线（跨格式统一解码为 PNG 像素比较）；`custom-css-effects` 额外比较 1:1 预览节点截图基线
+  - 允许差异阈值：差异像素（单通道差值 > 24）占比 < 1%，平均通道差 < 2，避免抗锯齿与有损编码波动误报
+  - 渲染规则有意变化时更新基线并人工审视 diff：
+
+```powershell
+# PowerShell
+$env:UPDATE_VISUAL_BASELINES='1'; npx playwright test e2e/visual-regression.spec.ts
+```
+
+```bash
+# bash
+UPDATE_VISUAL_BASELINES=1 npx playwright test e2e/visual-regression.spec.ts
+```
 
 ## 后续阶段（增量推进）
 
-1. **Backend 抽象**
-   - 抽出 `PreviewBackend`（DOM 样式挂载）与 `ExportBackend`（html-to-image、白底合成、Canvas 编码）。
-   - `useExporter` 只负责批量调度与 IO，不再直接拼 `toCanvas` 选项。
-2. **完整输入边界**
-   - 让工作区导入 / 项目文件（#15）直接产出 `RenderSpec`，减少 UI 层的二次规范化。
+1. **项目文件边界（与 #15 联动）**
+   - 项目文件可以携带字体选择与完整 `RenderSpec`，导入后直接恢复预览 / 导出输入；当前 `createWorkspaceRenderState` 已统一了工作区初始状态，可作为项目文件 schema 的输入层。
    - 将剩余的可视化派生（例如预览缩放）与渲染规范解耦。
-3. **视觉回归增强**
-   - 对固定字体夹具增加跨版本的预览 / 导出基线图；在 CI 中保留允许差异阈值，避免平台抗锯齿波动。
-4. **清理遗留接口**
-   - 逐步移除 `useTextStyle` 为兼容保留的旧 computed，完成 composable 到 Resolver 的单向依赖。
+   - 如后续出现更多预览宿主，可再按需抽出 `PreviewBackend` 接口；当前 Vue 模板直接绑定 `ResolvedRenderSpec` 即预览 DOM 后端。

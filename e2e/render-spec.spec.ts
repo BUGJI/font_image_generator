@@ -110,6 +110,54 @@ function comparePngInPage(
   }, { first: a.toString('base64'), second: b.toString('base64') })
 }
 
+function animatedLetterWorkspace() {
+  return JSON.stringify({
+    version: 3,
+    tags: ['Wave'],
+    options: {
+      width: 160,
+      height: 120,
+      textColor: '#222222ff',
+      bgColor: '#ffffffff',
+      scale: 0.4,
+      fontSizeMode: 'scale',
+      fontSize: 38,
+      letterSpacing: 0,
+      lineHeight: 1.2,
+      x: 0,
+      y: 0,
+      format: 'image/png'
+    },
+    effects: [],
+    letterEffect: {
+      enabled: true,
+      motion: 'wave',
+      amplitude: 10,
+      wavelength: 6,
+      phase: 0,
+      rotate: 0,
+      scale: 0,
+      seed: 42,
+      seedScope: 'text',
+      colorMode: 'none',
+      animate: true
+    },
+    customCss: '',
+    underline: false,
+    strikethrough: false
+  })
+}
+
+async function exportSingleTo(session: Session, outDir: string, tag: string) {
+  await mkdir(outDir, { recursive: true })
+  await session.stubDialogs({ openPaths: [outDir] })
+  await session.page.getByRole('button', { name: 'Save to folder' }).click()
+  const file = join(outDir, `${tag}.png`)
+  await waitForFile(file)
+  await expect(session.page.locator('.toast.success').last()).toContainText('Saved 1 files')
+  return readFile(file)
+}
+
 test('Render Specification：预览与导出一致，带效果与随机种子可复现', async ({ session }) => {
   const workspace = renderSpecWorkspace()
   await session.prepare({ workspace })
@@ -155,4 +203,29 @@ test('Render Specification：预览与导出一致，带效果与随机种子可
   const second = await exportTo(session, secondDir)
   expect(second.first.equals(first.first)).toBe(true)
   expect(second.second.equals(first.second)).toBe(true)
+})
+
+test('预览逐字动画持续变化时，导出仍使用静态相位并可逐字节复现', async ({ session }) => {
+  await session.page.emulateMedia({ reducedMotion: 'no-preference' })
+  await session.prepare({ workspace: animatedLetterWorkspace() })
+  const { page } = session
+  await expect(page.locator('.preview-text')).toHaveText('Wave')
+  await expect(page.locator('.animate-badge')).toBeVisible()
+
+  const firstTransform = () => page.locator('.letter-char').first().evaluate(
+    el => getComputedStyle(el).transform
+  )
+  const before = await firstTransform()
+  await expect.poll(firstTransform, { timeout: 5000 }).not.toBe(before)
+
+  const firstDir = join(session.root, 'animated-first')
+  const first = await exportSingleTo(session, firstDir, 'Wave')
+
+  // 等待预览动画继续推进到不同相位，再导出第二张
+  const during = await firstTransform()
+  await expect.poll(firstTransform, { timeout: 5000 }).not.toBe(during)
+  const secondDir = join(session.root, 'animated-second')
+  const second = await exportSingleTo(session, secondDir, 'Wave')
+
+  expect(second.equals(first)).toBe(true)
 })

@@ -1,5 +1,4 @@
 import { computed, nextTick, reactive, ref, type ComputedRef, type Ref } from 'vue'
-import { toCanvas } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
 import { confirmAction } from '@/composables/useConfirm'
 import { useI18n } from '@/i18n'
@@ -12,28 +11,35 @@ import {
   shouldWarnExportBudget
 } from '@/lib/budget'
 import { runExport, type ExportItem, type ExportItemResult, type RunExportResult } from '@/lib/exportRun'
-import { createRenderSeedKey } from '@/lib/render'
+import {
+  createRenderSeedKey,
+  type RenderFormat,
+  type ResolvedRenderSpec
+} from '@/lib/render'
+import { createExportBackend, type ExportBackend } from '@/lib/render/exportBackend'
 import type { ToastNotify } from '@/composables/useToast'
+import type { ResolveTextOptions } from '@/composables/useTextStyle'
 import type { FileConflictMode } from '../../electron/shared/ipc'
 
 const SAVE_BATCH_SIZE = 20
 // 失败汇总里最多列出几项，其余用「等 N 项」概括
 const FAILURE_REPORT_LIMIT = 3
 
-type RenderOptions = NonNullable<Parameters<typeof toCanvas>[1]>
-
 interface ExporterParams {
   tags: Ref<string[]> | ComputedRef<string[]>
   saveIndices: () => number[]
   getActiveIndex: () => number
-  getCanvasWidth: () => number
-  getCanvasHeight: () => number
-  format: () => string
+  resolveText: (
+    text: string,
+    index: number,
+    seedKey?: string,
+    options?: ResolveTextOptions
+  ) => ResolvedRenderSpec
   buildFilename: (tag: string, index: number, timestamp?: string, format?: string) => string
-  isCustomFont: Ref<boolean>
   resolveFontEmbedCss: (root: HTMLElement) => Promise<string | undefined>
   notify: ToastNotify
   exportRoot: Ref<HTMLElement | null>
+  backend?: ExportBackend
 }
 
 interface RetryContext {
@@ -51,11 +57,25 @@ export function useExporter(params: ExporterParams) {
   const exportText = ref('')
   const exportIndex = ref(0)
   const exportSeedKey = ref('')
+  // 仅本次导出生效的输出格式覆盖；复制到剪贴板强制 PNG，其余跟随工作区格式
+  const exportFormatOverride = ref<RenderFormat | null>(null)
   const exportProgress = reactive({
     active: false,
     done: 0,
     total: 0,
     phase: 'render' as 'render' | 'zip'
+  })
+
+  // 导出节点与 Export Backend 共用同一份 ResolvedRenderSpec
+  const resolvedExport = computed(() => params.resolveText(
+    exportText.value,
+    exportIndex.value,
+    exportSeedKey.value || undefined,
+    exportFormatOverride.value ? { format: exportFormatOverride.value } : undefined
+  ))
+
+  const backend = params.backend ?? createExportBackend({
+    resolveFontEmbedCss: root => params.resolveFontEmbedCss(root)
   })
 
   // 最近一次导出的失败项，用于「只重试失败项」
@@ -69,12 +89,14 @@ export function useExporter(params: ExporterParams) {
     return indices.map(index => ({ index, tag: params.tags.value[index] }))
   }
 
+  function canvasSize() {
+    const { width, height } = params.resolveText('', 0).spec.canvas
+    return { width, height }
+  }
+
   function canvasOverBudget() {
-    return isCanvasBlockedByBudget(
-      params.getCanvasWidth(),
-      params.getCanvasHeight(),
-      ignorePixelBudget.value
-    )
+    const { width, height } = canvasSize()
+    return isCanvasBlockedByBudget(width, height, ignorePixelBudget.value)
   }
 
   function rejectOverBudgetCanvas() {
@@ -85,8 +107,7 @@ export function useExporter(params: ExporterParams) {
 
   // 导出前按规模估算，明显超出预算时提示但允许继续；开启「忽略像素预算限制」后不再提示
   async function confirmExportScale(count: number) {
-    const width = params.getCanvasWidth()
-    const height = params.getCanvasHeight()
+    const { width, height } = canvasSize()
     if (!shouldWarnExportBudget(width, height, count, ignorePixelBudget.value)) return true
     const peak = formatMb(estimateExportPeakBytes(width, height, count))
     return confirmAction({
@@ -150,7 +171,7 @@ export function useExporter(params: ExporterParams) {
     tag: string,
     index: number,
     timestamp: string,
-    format = params.format()
+    formatOverride?: RenderFormat
   ): Promise<{ name: string; blob: Blob }> {
     // 防御性拦截：任何渲染入口都不允许超出总像素预算的画布真正生成图像
     if (canvasOverBudget()) throw new Error('canvas exceeds pixel budget')
@@ -161,48 +182,13 @@ export function useExporter(params: ExporterParams) {
     exportIndex.value = index
     // 与预览的 seedKey 规则保持一致：同一分割词每次导出得到同一组静态随机值
     exportSeedKey.value = createRenderSeedKey(index, tag)
+    exportFormatOverride.value = formatOverride ?? null
     await nextTick()
 
-    const renderOptions: RenderOptions = {
-      width: params.getCanvasWidth(),
-      height: params.getCanvasHeight(),
-      pixelRatio: 1,
-      cacheBust: false
-    }
-
-    if (params.isCustomFont.value) {
-      const css = await params.resolveFontEmbedCss(root)
-      if (css !== undefined) renderOptions.fontEmbedCSS = css
-    } else {
-      renderOptions.skipFonts = true
-    }
-
-    const canvas = await toCanvas(root, renderOptions)
-    // JPEG 不支持透明通道，透明背景会被编码成黑色，这里先合成到白底
-    const output = format === 'image/jpeg' ? flattenOnWhite(canvas) : canvas
-    const blob = await canvasToBlob(output, format)
+    const resolved = resolvedExport.value
+    const format = resolved.spec.canvas.format
+    const blob = await backend.render(root, resolved)
     return { name: params.buildFilename(tag, index, timestamp, format), blob }
-  }
-
-  function flattenOnWhite(source: HTMLCanvasElement) {
-    const out = document.createElement('canvas')
-    out.width = source.width
-    out.height = source.height
-    const ctx = out.getContext('2d')
-    if (!ctx) return source
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, out.width, out.height)
-    ctx.drawImage(source, 0, 0)
-    return out
-  }
-
-  function canvasToBlob(canvas: HTMLCanvasElement, type: string) {
-    return new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => {
-        if (blob) resolve(blob)
-        else reject(new Error(`image encode failed: ${type}`))
-      }, type)
-    })
   }
 
   function uniqueName(name: string, used: Set<string>) {
@@ -490,8 +476,7 @@ export function useExporter(params: ExporterParams) {
     saving.value = true
     cancelRequested.value = false
     try {
-      const width = params.getCanvasWidth()
-      const height = params.getCanvasHeight()
+      const { width, height } = canvasSize()
       if (shouldStreamZip(width, height, items.length) && streamingZipSupported()) {
         await saveZipStreaming(items, timestamp, zipName)
         return
@@ -609,6 +594,7 @@ export function useExporter(params: ExporterParams) {
     exportText,
     exportIndex,
     exportSeedKey,
+    resolvedExport,
     failedItems,
     saveToFolder,
     saveToZip,

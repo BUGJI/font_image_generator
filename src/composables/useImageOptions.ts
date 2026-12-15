@@ -8,7 +8,7 @@ import {
 export * from '@/lib/imageOptions'
 
 export function useImageOptions(
-  saved: Record<string, unknown> | null | undefined,
+  saved: unknown,
   onChange?: () => void
 ) {
   const options = reactive<ImageOptions>(normalizeImageOptions(saved))

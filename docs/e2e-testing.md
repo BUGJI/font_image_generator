@@ -21,6 +21,20 @@ npm run test:e2e:ci
 - `FONT_GENERATE_E2E=1` 会跳过单实例锁，避免连续启动/重启测试时相互退出。
 - 文件对话框在主进程通过 `electronApp.evaluate` 替换为返回临时目录/文件的 stub，导出测试与工作区备份测试可以完全无人工操作运行。
 
+## 视觉基线更新
+
+`e2e/baselines/` 下的 PNG 是固定字体夹具生成的像素基线，统一保存为 PNG（即使被测导出是 JPEG / WebP）。正常测试比较允许差异阈值：单通道差值 > 24 的像素占比需 < 1%，平均通道差需 < 2。
+
+只有渲染规则有意变化时才更新基线，并在提交前人工检查变更后的图片：
+
+```powershell
+$env:UPDATE_VISUAL_BASELINES='1'; npx playwright test e2e/visual-regression.spec.ts
+```
+
+```bash
+UPDATE_VISUAL_BASELINES=1 npx playwright test e2e/visual-regression.spec.ts
+```
+
 这些环境变量只用于测试与基准，正常启动应用时不会生效。
 
 ## 覆盖范围
@@ -30,7 +44,8 @@ npm run test:e2e:ci
 | `e2e/font-and-render.spec.ts` | 扫描固定字体目录 → 字体列表区分 TTC 字体面 → 选择不同 faceIndex 真正切换 @font-face 渲染 → 普通 TTF 无回归 |
 | `e2e/workspace-and-tags.spec.ts` | 标签单击 / Ctrl 多选、拖拽排序、Undo/Redo 与操作分支；工作区自动保存、关闭重启后恢复；损坏 localStorage 时的提示、原始数据导出与继续编辑 |
 | `e2e/export.spec.ts` | 单张保存到目录；批量导出中单项写入失败隔离与失败提示；ZIP 批量导出内容；预览与导出 PNG 的尺寸及像素一致性 |
-| `e2e/render-spec.spec.ts` | 统一 Render Specification 下带效果与随机种子的预览 / 导出像素一致性；分割词随机结果独立；重载后同种子逐字节复现 |
+| `e2e/render-spec.spec.ts` | 统一 Render Specification 下带效果与随机种子的预览 / 导出像素一致性；分割词随机结果独立；重载后同种子逐字节复现；预览动画不污染导出静态相位 |
+| `e2e/visual-regression.spec.ts` | 固定字体夹具的导出 / 预览 PNG 基线回归：自定义 CSS + 效果器、tag / text 逐字种子、JPEG 白底合成、WebP 固定字号与偏移；基线图位于 `e2e/baselines/`，按阈值比较像素 |
 
 ## 失败时会保留什么
 

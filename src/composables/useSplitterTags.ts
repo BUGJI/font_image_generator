@@ -29,7 +29,8 @@ const SAMPLE_TEXTS = ['Hello', '字体生成', 'OpenCode', 'Aa Bb', '设计 26']
 let tagIdSeq = 0
 
 interface SplitterTagsParams {
-  initialTags?: unknown
+  /** 工作区适配器已过滤空文本；这里只接收字符串 */
+  initialTags?: readonly string[]
   notify: ToastNotify
   onChange?: () => void
 }
@@ -70,12 +71,9 @@ export function useSplitterTags(params: SplitterTagsParams) {
     historyBytes(undoStack.value) + historyBytes(redoStack.value)
   )
 
-  if (Array.isArray(params.initialTags)) {
-    const restored = params.initialTags.filter(
-      (tag): tag is string => typeof tag === 'string' && tag.trim().length > 0
-    )
+  if (params.initialTags) {
     // 工作区中的重复文本原样保留；去重只影响后续新增
-    items.value = restored.map(createTag)
+    items.value = params.initialTags.map(createTag)
   }
 
   const tagTexts = computed(() => items.value.map(item => item.text))
