@@ -4,6 +4,8 @@ import { test, expect, workspaceJson, type Session } from './helpers'
 import {
   VISUAL_DIFF_RATIO_LIMIT,
   VISUAL_MEAN_DIFF_LIMIT,
+  VISUAL_PREVIEW_DIFF_RATIO_LIMIT,
+  VISUAL_PREVIEW_MEAN_DIFF_LIMIT,
   compareWithVisualBaseline,
   type VisualFormat
 } from './visualBaselines'
@@ -225,8 +227,8 @@ for (const visualCase of CASES) {
       expect(previewDiff.candidateWidth).toBe(visualCase.width)
       expect(previewDiff.candidateHeight).toBe(visualCase.height)
       if (!previewDiff.updated) {
-        expect(previewDiff.diffRatio).toBeLessThan(VISUAL_DIFF_RATIO_LIMIT)
-        expect(previewDiff.meanDiff).toBeLessThan(VISUAL_MEAN_DIFF_LIMIT)
+        expect(previewDiff.diffRatio).toBeLessThan(VISUAL_PREVIEW_DIFF_RATIO_LIMIT)
+        expect(previewDiff.meanDiff).toBeLessThan(VISUAL_PREVIEW_MEAN_DIFF_LIMIT)
       }
     }
 

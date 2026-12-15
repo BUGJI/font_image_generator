@@ -8,6 +8,9 @@ export const VISUAL_BASELINE_DIR = resolve(__dirname, 'baselines')
 export const VISUAL_UPDATE_MODE = process.env.UPDATE_VISUAL_BASELINES === '1'
 export const VISUAL_DIFF_RATIO_LIMIT = 0.01
 export const VISUAL_MEAN_DIFF_LIMIT = 2
+// 预览截图经过浏览器合成与窗口缩放，GPU / 显示驱动差异比导出编码更大
+export const VISUAL_PREVIEW_DIFF_RATIO_LIMIT = 0.05
+export const VISUAL_PREVIEW_MEAN_DIFF_LIMIT = 4
 // 单通道差值超过该阈值才视为差异像素，过滤抗锯齿 / 有损编码造成的细微波动
 export const VISUAL_CHANNEL_TOLERANCE = 24
 
