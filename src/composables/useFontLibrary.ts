@@ -3,12 +3,19 @@ import { getFontEmbedCSS } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
 import { useI18n } from '@/i18n'
 import { FALLBACK_FONT, quoteFamily } from '@/lib/css'
+import {
+  createFontReference,
+  matchFontReference,
+  type FontReference
+} from '@/lib/fontReference'
 import { FONT_BYTE_LIMIT, type FontReadFailure } from '../../electron/shared/ipc'
 
 const FONT_LOAD_TIMEOUT = 20000
 
 interface FontLibraryParams {
   onChange?: () => void
+  /** 项目文件里的字体引用；字体列表加载完成后自动恢复，找不到时进入缺失状态 */
+  initialFont?: FontReference | null
 }
 
 export function useFontLibrary(params: FontLibraryParams = {}) {
@@ -19,6 +26,11 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
   const isCustomFont = ref(false)
   const bold = ref(false)
   const italic = ref(false)
+
+  const initialFont = params.initialFont ? { ...params.initialFont } : null
+  const fontReference = ref<FontReference | null>(initialFont)
+  const missingFontRef = ref<FontReference | null>(null)
+  let restoreInFlight = false
 
   let activeFontStyle: HTMLStyleElement | null = null
   let activeFontUrl = ''
@@ -55,18 +67,45 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
       })
   })
 
+  async function restoreInitialFont() {
+    if (!initialFont || restoreInFlight) return
+    // 已经加载字体、或用户已主动选择（含系统默认）时不再覆盖当前选择
+    if (loadedFontId || selectedFontId.value || !fontReference.value) return
+    // 扫描成功但列表为空时仍需进入缺失状态，不能静默回退到默认字体
+    const matched = matchFontReference(initialFont, fonts.value)
+    if (!matched) {
+      missingFontRef.value = { ...initialFont }
+      fontReference.value = { ...initialFont }
+      loadedFontName.value = FALLBACK_FONT
+      isCustomFont.value = false
+      params.onChange?.()
+      return
+    }
+    restoreInFlight = true
+    try {
+      missingFontRef.value = null
+      selectedFontId.value = matched.id
+      await onFontSelect()
+    } finally {
+      restoreInFlight = false
+    }
+  }
+
   async function loadFonts() {
     fontLoading.value = true
+    let loaded = false
     try {
       const preferredLocale = preferAppLangForFontNames.value ? appLocale.value : undefined
       fonts.value = (await window.electronAPI?.listSystemFonts(preferredLocale)) ?? []
       fontStatus.value = ''
+      loaded = true
     } catch (err) {
       console.error(err)
       fontStatus.value = t('status.fontListFailed')
     } finally {
       fontLoading.value = false
     }
+    if (loaded) await restoreInitialFont()
   }
 
   watch([preferAppLangForFontNames, appLocale], () => {
@@ -161,13 +200,15 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
     const previousId = loadedFontId
     const seq = ++fontRequestSeq
 
-    // 恢复系统默认字体
+    // 恢复系统默认字体（同时显式清除项目里的字体引用）
     if (!id) {
       removeActiveFontStyle()
       loadedFontName.value = FALLBACK_FONT
       isCustomFont.value = false
       loadedFontId = ''
       fontStatus.value = ''
+      missingFontRef.value = null
+      fontReference.value = null
       params.onChange?.()
       return
     }
@@ -178,6 +219,8 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
       return
     }
     if (id === loadedFontId) {
+      missingFontRef.value = null
+      fontReference.value = createFontReference(f)
       params.onChange?.()
       return
     }
@@ -223,6 +266,8 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
       loadedFontName.value = family
       isCustomFont.value = true
       loadedFontId = id
+      missingFontRef.value = null
+      fontReference.value = createFontReference(f)
       bold.value = false
       italic.value = false
       const label = f.styleName ? `${f.name} (${f.styleName})` : f.name
@@ -267,6 +312,8 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
     fonts,
     fontFilter,
     selectedFontId,
+    fontReference,
+    missingFontRef,
     fontLoading,
     fontStatus,
     fontItems,

@@ -2,6 +2,7 @@
 // 这样 Splitter 与各 composable 不再各自判断 unknown 字段，RenderSpec 的输入只有一套边界。
 
 import { sanitizeEffects, type TextEffect } from '../effects'
+import { normalizeFontReference, type FontReference } from '../fontReference'
 import { normalizeImageOptions, type ImageOptions } from '../imageOptions'
 import { sanitizeLetterEffect, type LetterEffect } from '../letterEffects'
 import type { StoredWorkspace } from '../workspace'
@@ -18,6 +19,7 @@ export interface WorkspaceRenderState {
   tags: string[]
   options: ImageOptions
   text: WorkspaceTextRenderState
+  font: FontReference | null
 }
 
 /** 空工作区与损坏 / 缺失字段都走同一条默认值路径 */
@@ -31,6 +33,7 @@ export function createWorkspaceRenderState(
         .map(tag => tag)
       : [],
     options: normalizeImageOptions(saved?.options),
+    font: normalizeFontReference(saved?.font),
     text: {
       customCss: typeof saved?.customCss === 'string' ? saved.customCss : '',
       effects: sanitizeEffects(saved?.effects),

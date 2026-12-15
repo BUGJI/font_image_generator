@@ -4,17 +4,24 @@ import {
   WORKSPACE_VERSION,
   parseStoredWorkspace,
   parseWorkspaceImport,
+  serializeProjectFile,
   serializeWorkspace,
   type StoredWorkspace,
-  type WorkspaceErrorCode
+  type WorkspaceErrorCode,
+  type WorkspaceIssue
 } from '@/lib/workspace'
+import { fontReferenceLabel, type FontReference } from '@/lib/fontReference'
 import type { TextEffect } from '@/lib/effects'
 import type { LetterEffect } from '@/lib/letterEffects'
 
 export type { StoredWorkspace } from '@/lib/workspace'
 
-export const WORKSPACE_KEY = 'splitter.workspace.v3'
-const LEGACY_WORKSPACE_KEYS = ['splitter.workspace.v2', 'splitter.workspace.v1']
+export const WORKSPACE_KEY = 'splitter.workspace.v4'
+const LEGACY_WORKSPACE_KEYS = [
+  'splitter.workspace.v3',
+  'splitter.workspace.v2',
+  'splitter.workspace.v1'
+]
 const PERSIST_DELAY = 300
 
 export interface WorkspaceSnapshot {
@@ -25,6 +32,7 @@ export interface WorkspaceSnapshot {
   letterEffect: LetterEffect
   underline: boolean
   strikethrough: boolean
+  font: FontReference | null
 }
 
 export interface WorkspaceLoadIssue {
@@ -150,13 +158,28 @@ export interface WorkspaceExportResult {
   error?: string
 }
 
-/** 导出当前工作区备份；raw=true 时导出损坏的原始存储文本用于人工恢复 */
+async function resolveAppVersion(): Promise<string> {
+  try {
+    const api = window.electronAPI
+    if (!api || typeof api.getAppInfo !== 'function') return ''
+    const info = await api.getAppInfo()
+    return typeof info?.version === 'string' ? info.version : ''
+  } catch {
+    return ''
+  }
+}
+
+/** 导出当前项目文件；raw=true 时导出损坏的原始存储文本用于人工恢复 */
 export async function exportWorkspaceBackup(options: { raw?: boolean } = {}): Promise<WorkspaceExportResult> {
-  const content = options.raw
-    ? workspaceLoadIssue.value?.raw
-    : currentSnapshot
-      ? serializeWorkspace(currentSnapshot())
-      : null
+  let content: string | null | undefined
+  if (options.raw) {
+    content = workspaceLoadIssue.value?.raw
+  } else if (currentSnapshot) {
+    const appVersion = await resolveAppVersion()
+    content = serializeProjectFile(currentSnapshot(), { appVersion })
+  } else {
+    content = null
+  }
   if (!content) return { ok: false, error: 'workspace is not ready' }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const name = options.raw ? `font-generate-workspace-raw-${stamp}.txt` : `font-generate-workspace-${stamp}.json`
@@ -174,23 +197,51 @@ export async function exportWorkspaceBackup(options: { raw?: boolean } = {}): Pr
   }
 }
 
+export interface WorkspaceImportPreview {
+  ok: boolean
+  error?: string
+  issues?: WorkspaceIssue[]
+  migratedFrom?: number
+  source?: 'project' | 'legacy'
+  hasFont?: boolean
+  fontLabel?: string
+}
+
+/** 读取文件文本后、覆盖当前工作区前的预览：展示迁移来源、字体引用与具体错误 */
+export function previewWorkspaceImport(text: string): WorkspaceImportPreview {
+  const parsed = parseWorkspaceImport(text)
+  if (!parsed.ok) {
+    return { ok: false, error: `${parsed.code}: ${parsed.error}`, issues: parsed.issues }
+  }
+  const font = parsed.workspace.font
+  return {
+    ok: true,
+    migratedFrom: parsed.migratedFrom,
+    source: parsed.source,
+    hasFont: Boolean(font),
+    fontLabel: font ? fontReferenceLabel(font) : undefined
+  }
+}
+
 export interface WorkspaceImportResult {
   ok: boolean
   error?: string
+  issues?: WorkspaceIssue[]
   migratedFrom?: number
 }
 
-/** 导入备份文本：校验 schema version 与字段类型后写入本地存储（调用方负责重载页面） */
+/** 导入项目/备份文本：校验 schema version 与字段类型后写入本地存储（调用方负责重载页面） */
 export function importWorkspaceFromText(text: string): WorkspaceImportResult {
   const parsed = parseWorkspaceImport(text)
-  if (!parsed.ok) return { ok: false, error: `${parsed.code}: ${parsed.error}` }
+  if (!parsed.ok) {
+    return { ok: false, error: `${parsed.code}: ${parsed.error}`, issues: parsed.issues }
+  }
   const written = tryWriteStorage(
     WORKSPACE_KEY,
     serializeWorkspace(parsed.workspace as WorkspaceSnapshot)
   )
   if (!written.ok) return { ok: false, error: written.error }
-  removeStorage(LEGACY_WORKSPACE_KEYS[0])
-  removeStorage(LEGACY_WORKSPACE_KEYS[1])
+  for (const key of LEGACY_WORKSPACE_KEYS) removeStorage(key)
   workspaceLoadIssue.value = null
   return { ok: true, migratedFrom: parsed.migratedFrom }
 }

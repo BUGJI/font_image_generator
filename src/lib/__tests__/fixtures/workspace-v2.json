@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "tags": ["Legacy V2"],
+  "options": { "width": 512, "height": 384, "format": "image/webp" },
+  "customCss": "opacity: 0.8;",
+  "effects": [],
+  "letterEffect": { "enabled": false },
+  "underline": false,
+  "strikethrough": true
+}

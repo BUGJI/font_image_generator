@@ -13,6 +13,7 @@ import {
   useWorkspacePersistence
 } from '@/composables/useWorkspace'
 import { createWorkspaceRenderState } from '@/lib/render'
+import { fontReferenceLabel } from '@/lib/fontReference'
 import { useFilename } from '@/composables/useFilename'
 import { useSettings } from '@/composables/useSettings'
 import { useImageOptions } from '@/composables/useImageOptions'
@@ -38,7 +39,10 @@ const initial = createWorkspaceRenderState(saved)
 let refreshPreview = () => {}
 
 const image = useImageOptions(initial.options, () => refreshPreview())
-const fonts = useFontLibrary({ onChange: () => refreshPreview() })
+const fonts = useFontLibrary({
+  onChange: () => refreshPreview(),
+  initialFont: initial.font
+})
 const style = useTextStyle({
   options: image.options,
   loadedFontName: fonts.loadedFontName,
@@ -103,7 +107,8 @@ const persistence = useWorkspacePersistence(() => ({
   effects: style.effects.value,
   letterEffect: style.letterEffect.value,
   underline: style.underline.value,
-  strikethrough: style.strikethrough.value
+  strikethrough: style.strikethrough.value,
+  font: fonts.fontReference.value ? { ...fonts.fontReference.value } : null
 }))
 
 watch(
@@ -114,11 +119,20 @@ watch(
     style.effects,
     style.letterEffect,
     style.underline,
-    style.strikethrough
+    style.strikethrough,
+    fonts.fontReference
   ],
   persistence.schedule,
   { deep: true }
 )
+
+watch(fonts.missingFontRef, missing => {
+  if (!missing) return
+  showToast(t('splitter.missingFont', { name: fontReferenceLabel(missing) }), {
+    tone: 'error',
+    duration: 12000
+  })
+})
 
 // 首次加载时把 v1 数据写入 v2，避免一直停留在旧 key
 persistence.schedule()

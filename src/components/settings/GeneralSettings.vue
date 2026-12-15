@@ -5,9 +5,11 @@ import { useSettings } from '@/composables/useSettings'
 import { confirmAction } from '@/composables/useConfirm'
 import { showToast } from '@/composables/useToast'
 import {
+  WORKSPACE_VERSION,
   clearWorkspaceStorage,
   exportWorkspaceBackup,
-  importWorkspaceFromText
+  importWorkspaceFromText,
+  previewWorkspaceImport
 } from '@/composables/useWorkspace'
 import { useI18n, SUPPORTED_LOCALES, type Locale, type MessageKey } from '@/i18n'
 import { MAX_TOTAL_PIXELS } from '@/lib/budget'
@@ -29,6 +31,17 @@ function chooseWorkspaceFile() {
   fileInput.value?.click()
 }
 
+function formatImportIssues(
+  issues?: { path?: string; message: string }[],
+  fallback?: string
+): string {
+  if (!issues || issues.length === 0) return fallback ?? ''
+  return issues
+    .slice(0, 3)
+    .map(item => (item.path ? `${item.path}: ${item.message}` : item.message))
+    .join('; ')
+}
+
 async function onWorkspaceFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -41,15 +54,32 @@ async function onWorkspaceFileChange(event: Event) {
     showToast(t('settings.workspaceImportFailed'), { tone: 'error' })
     return
   }
+  const preview = previewWorkspaceImport(text)
+  if (!preview.ok) {
+    const details = formatImportIssues(preview.issues, preview.error)
+    showToast(t('settings.workspaceImportFailedDetail', { details }), { tone: 'error', duration: 10000 })
+    return
+  }
+  const details: string[] = [t('settings.workspaceImportConfirm')]
+  if (preview.migratedFrom) {
+    details.push(t('settings.workspaceImportMigrate', {
+      from: preview.migratedFrom,
+      to: WORKSPACE_VERSION
+    }))
+  }
+  if (preview.hasFont && preview.fontLabel) {
+    details.push(t('settings.workspaceImportFont', { name: preview.fontLabel }))
+  }
   const confirmed = await confirmAction({
     title: t('settings.importWorkspace'),
-    message: t('settings.workspaceImportConfirm'),
+    message: details.join(' '),
     tone: 'danger'
   })
   if (!confirmed) return
   const result = importWorkspaceFromText(text)
   if (!result.ok) {
-    showToast(t('settings.workspaceImportFailed'), { tone: 'error', duration: 8000 })
+    const detail = formatImportIssues(result.issues, result.error)
+    showToast(t('settings.workspaceImportFailedDetail', { details: detail }), { tone: 'error', duration: 10000 })
     return
   }
   showToast(t('settings.workspaceImportDone'), { tone: 'success' })
