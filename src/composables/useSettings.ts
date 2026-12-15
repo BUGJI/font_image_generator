@@ -22,6 +22,7 @@ const PREVIEW_AUTOPLAY_KEY = 'previewAutoplay'
 const FILE_CONFLICT_MODE_KEY = 'fileConflictMode'
 const FILENAME_TEXT_MAX_KEY = 'filenameTextMax'
 const FILENAME_NUMBER_PAD_KEY = 'filenameNumberPad'
+const IGNORE_PIXEL_BUDGET_KEY = 'ignorePixelBudget'
 
 function loadThemeMode(): ThemeMode {
   const value = readStorage(THEME_MODE_KEY)
@@ -130,6 +131,12 @@ const filenameNumberPad = persistedRef(
   FILENAME_NUMBER_PAD_KEY,
   loadNumber(FILENAME_NUMBER_PAD_KEY, 1, 8, 8, true)
 )
+// 关闭画布总像素限制与导出规模提示（大画布用户显式选择后生效）
+const ignorePixelBudget = persistedRef(
+  IGNORE_PIXEL_BUDGET_KEY,
+  loadBoolean(IGNORE_PIXEL_BUDGET_KEY, false),
+  value => (value ? '1' : '0')
+)
 
 /** 恢复设置默认值；不会重置当前工作区里的文本、字体或画布。 */
 export function resetSettings() {
@@ -147,6 +154,7 @@ export function resetSettings() {
   fileConflictMode.value = 'rename'
   filenameTextMax.value = MAX_TEXT_LEN
   filenameNumberPad.value = 8
+  ignorePixelBudget.value = false
 }
 
 export function useSettings() {
@@ -164,6 +172,7 @@ export function useSettings() {
     previewAutoplay,
     fileConflictMode,
     filenameTextMax,
-    filenameNumberPad
+    filenameNumberPad,
+    ignorePixelBudget
   }
 }

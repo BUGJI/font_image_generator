@@ -1,10 +1,72 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import RangeField from '@/components/fields/RangeField.vue'
 import { useSettings } from '@/composables/useSettings'
+import { confirmAction } from '@/composables/useConfirm'
+import { showToast } from '@/composables/useToast'
+import {
+  clearWorkspaceStorage,
+  exportWorkspaceBackup,
+  importWorkspaceFromText
+} from '@/composables/useWorkspace'
 import { useI18n, SUPPORTED_LOCALES, type Locale, type MessageKey } from '@/i18n'
+import { MAX_TOTAL_PIXELS } from '@/lib/budget'
 
 const { t, locale } = useI18n()
-const { themeMode, windowMemory, previewAutoplay, previewInterval } = useSettings()
+const budgetMegapixels = Math.round(MAX_TOTAL_PIXELS / 1024 / 1024)
+const fileInput = ref<HTMLInputElement | null>(null)
+
+async function backupWorkspace() {
+  const result = await exportWorkspaceBackup()
+  if (result.ok) {
+    showToast(t('status.workspaceExportDone', { path: result.path ?? '' }), { tone: 'success' })
+  } else if (!result.canceled) {
+    showToast(t('status.workspaceExportFailed'), { tone: 'error' })
+  }
+}
+
+function chooseWorkspaceFile() {
+  fileInput.value?.click()
+}
+
+async function onWorkspaceFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  let text: string
+  try {
+    text = await file.text()
+  } catch {
+    showToast(t('settings.workspaceImportFailed'), { tone: 'error' })
+    return
+  }
+  const confirmed = await confirmAction({
+    title: t('settings.importWorkspace'),
+    message: t('settings.workspaceImportConfirm'),
+    tone: 'danger'
+  })
+  if (!confirmed) return
+  const result = importWorkspaceFromText(text)
+  if (!result.ok) {
+    showToast(t('settings.workspaceImportFailed'), { tone: 'error', duration: 8000 })
+    return
+  }
+  showToast(t('settings.workspaceImportDone'), { tone: 'success' })
+  setTimeout(() => location.reload(), 300)
+}
+
+async function resetStoredWorkspace() {
+  const confirmed = await confirmAction({
+    title: t('settings.resetWorkspace'),
+    message: t('settings.resetWorkspaceConfirm'),
+    tone: 'danger'
+  })
+  if (!confirmed) return
+  clearWorkspaceStorage()
+  location.reload()
+}
+const { themeMode, windowMemory, previewAutoplay, previewInterval, ignorePixelBudget } = useSettings()
 const locales: Locale[] = SUPPORTED_LOCALES
 
 const localeLabelKeys: Record<Locale, MessageKey> = {
@@ -64,6 +126,45 @@ const localeLabelKeys: Record<Locale, MessageKey> = {
         <p v-if="!previewAutoplay" class="hint">
           {{ t('settings.previewInterval.disabled') }}
         </p>
+      </div>
+    </div>
+    <div class="setting-group">
+      <h4>{{ t('settings.group.performance') }}</h4>
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.ignorePixelBudget') }}</span>
+        <label class="checkbox">
+          <input v-model="ignorePixelBudget" type="checkbox">
+          <span>{{ t('settings.ignorePixelBudget.desc') }}</span>
+        </label>
+        <p class="hint" :class="{ warning: ignorePixelBudget }">
+          {{ t('settings.ignorePixelBudget.hint', { megapixels: budgetMegapixels }) }}
+        </p>
+      </div>
+    </div>
+    <div class="setting-group">
+      <h4>{{ t('settings.group.workspace') }}</h4>
+      <div class="setting-row">
+        <span class="setting-label">{{ t('settings.workspace') }}</span>
+        <div class="preset-buttons">
+          <button type="button" class="btn small" @click="backupWorkspace">
+            {{ t('settings.exportWorkspace') }}
+          </button>
+          <button type="button" class="btn small" @click="chooseWorkspaceFile">
+            {{ t('settings.importWorkspace') }}
+          </button>
+          <button type="button" class="btn small" @click="resetStoredWorkspace">
+            {{ t('settings.resetWorkspace') }}
+          </button>
+          <input
+            ref="fileInput"
+            type="file"
+            accept="application/json,.json"
+            class="visually-hidden"
+            tabindex="-1"
+            @change="onWorkspaceFileChange"
+          >
+        </div>
+        <p class="hint">{{ t('settings.workspace.desc') }}</p>
       </div>
     </div>
   </div>

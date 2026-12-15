@@ -6,12 +6,21 @@ import RgbaPicker from '@/components/RgbaPicker.vue'
 import SegmentedControl from '@/components/fields/SegmentedControl.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
+import { useSettings } from '@/composables/useSettings'
 import { DEFAULT_CANVAS, MAX_CANVAS, MAX_OFFSET, clampDimension } from '@/composables/useImageOptions'
+import { MAX_TOTAL_PIXELS, isCanvasBlockedByBudget } from '@/lib/budget'
 import { useI18n, type MessageKey } from '@/i18n'
 
 const { t } = useI18n()
+const { ignorePixelBudget } = useSettings()
 const { image, preview } = useSplitterContext()
-const { options, commitDimension } = image
+const { options, commitDimension, getCanvasWidth, getCanvasHeight } = image
+const budgetMegapixels = Math.round(MAX_TOTAL_PIXELS / 1024 / 1024)
+const budgetExceeded = computed(() => isCanvasBlockedByBudget(
+  getCanvasWidth(),
+  getCanvasHeight(),
+  ignorePixelBudget.value
+))
 const { updatePreview, autoFitWidth, alignText, currentAlignment } = preview
 
 const ratioLocked = ref(false)
@@ -281,6 +290,14 @@ function isAligned(option: AlignOption) {
           </option>
         </select>
       </div>
+
+      <p v-if="budgetExceeded" class="inline-note" role="alert">
+        {{ t('splitter.pixelBudgetCanvasNote', {
+          width: getCanvasWidth(),
+          height: getCanvasHeight(),
+          megapixels: budgetMegapixels
+        }) }}
+      </p>
     </InspectorSection>
 
     <InspectorSection

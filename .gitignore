@@ -15,6 +15,12 @@ adofai-tools-main/
 # 会话级任务笔记（不提交）
 *_TODO.md
 
+# E2E / 性能基准产物
+e2e-results/
+e2e-report/
+playwright-report/
+benchmark-results.json
+
 # 日志
 *.log
 npm-debug.log*

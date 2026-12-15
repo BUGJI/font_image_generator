@@ -1,13 +1,22 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { join } from 'node:path'
-import { access, writeFile } from 'node:fs/promises'
-import { scanSystemFonts, readSystemFont, localeToLanguageID } from './fonts'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { access, mkdir, rm, writeFile } from 'node:fs/promises'
+import { scanSystemFonts, readSystemFontFace, localeToLanguageID } from './fonts'
 import { pathKey } from './pathKey'
 import { loadWindowState, saveWindowState, setWindowMemoryEnabled } from './windowState'
+import { writeZipFromFiles, type ZipFileSource } from './zipStream'
 import { sanitizeFileName } from '../../shared/filename'
 import { FONT_BYTE_LIMIT, type FileConflictMode, type FontReadFailure, type SaveFileOutcome } from '../shared/ipc'
 
 const isDev = !app.isPackaged
+const isE2E = process.env.FONT_GENERATE_E2E === '1'
+
+// E2E 用独立的 userData 目录隔离 localStorage / 字体缓存 / 窗口状态
+if (process.env.FONT_GENERATE_USER_DATA) {
+  app.setPath('userData', process.env.FONT_GENERATE_USER_DATA)
+}
 
 // 开发时图标在 public/，打包后由 Vite 复制到 dist/
 function appAssetPath(file: string) {
@@ -17,8 +26,23 @@ function appAssetPath(file: string) {
 }
 
 let mainWindow: BrowserWindow | null = null
-let allowedFontPaths = new Set<string>()
+// 白名单精确到字体面：pathKey(path)#faceIndex
+let allowedFontFaces = new Set<string>()
 const allowedSaveDirs = new Set<string>()
+
+function fontFaceKey(path: string, faceIndex: number) {
+  return `${pathKey(path)}#${faceIndex}`
+}
+
+interface ZipStreamSession {
+  dir: string
+  target: string
+  entries: ZipFileSource[]
+  used: Set<string>
+}
+
+// 流式 ZIP 导出会话：渲染进程分批把图片写到临时目录，全部完成后再打包
+const zipStreamSessions = new Map<string, ZipStreamSession>()
 
 // 保存目录和字体路径共用同一套平台大小写规则，见 pathKey.ts
 
@@ -117,7 +141,8 @@ function configureMenu() {
   }
 }
 
-const gotTheLock = app.requestSingleInstanceLock()
+// E2E 并行/连续启动时跳过单实例锁，避免测试之间互相退出
+const gotTheLock = isE2E || app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
   app.quit()
@@ -166,15 +191,20 @@ ipcMain.handle('fonts:list', async (_event, preferredLocale?: string) => {
   const cacheFile = join(app.getPath('userData'), 'fonts-cache.json')
   const fonts = await scanSystemFonts(localeToLanguageID(locale), cacheFile)
   // 白名单与扫描去重共用 pathKey：Linux/macOS 区分大小写卷上不把不同文件混为一谈
-  allowedFontPaths = new Set(fonts.map(font => pathKey(font.path)))
+  allowedFontFaces = new Set(fonts.map(font => fontFaceKey(font.path, font.faceIndex)))
   return fonts
 })
 
-ipcMain.handle('fonts:read', (_event, path: string) => {
-  if (typeof path !== 'string' || !allowedFontPaths.has(pathKey(path))) {
+ipcMain.handle('fonts:read', (_event, path: string, faceIndex: number = 0) => {
+  if (
+    typeof path !== 'string' ||
+    !Number.isInteger(faceIndex) ||
+    faceIndex < 0 ||
+    !allowedFontFaces.has(fontFaceKey(path, faceIndex))
+  ) {
     return { ok: false, code: 'not-allowed' } satisfies FontReadFailure
   }
-  return readSystemFont(path, FONT_BYTE_LIMIT)
+  return readSystemFontFace(path, faceIndex, FONT_BYTE_LIMIT)
 })
 
 ipcMain.handle('dialog:choose-folder', async (_event, defaultPath?: string, title?: string) => {
@@ -240,6 +270,109 @@ ipcMain.handle('dialog:save-zip', async (_event, defaultName: string, data: Uint
   if (result.canceled || !result.filePath) return { canceled: true }
   try {
     await writeFile(result.filePath, data)
+  } catch {
+    return { canceled: true }
+  }
+  return { canceled: false, path: result.filePath }
+})
+
+function uniqueSessionName(base: string, used: Set<string>) {
+  if (!used.has(base)) return base
+  const dot = base.lastIndexOf('.')
+  const stem = dot > 0 ? base.slice(0, dot) : base
+  const ext = dot > 0 ? base.slice(dot) : ''
+  let i = 2
+  let candidate = `${stem}-${i}${ext}`
+  while (used.has(candidate)) {
+    i++
+    candidate = `${stem}-${i}${ext}`
+  }
+  return candidate
+}
+
+async function discardZipSession(id: string) {
+  const session = zipStreamSessions.get(id)
+  if (!session) return
+  zipStreamSessions.delete(id)
+  await rm(session.dir, { recursive: true, force: true }).catch(() => {})
+}
+
+ipcMain.handle('zip:begin-stream', async (_event, defaultName: string) => {
+  if (!mainWindow) return { canceled: true }
+  let name = safeFileName(typeof defaultName === 'string' && defaultName ? defaultName : 'font-images.zip')
+  if (!name.toLowerCase().endsWith('.zip')) name += '.zip'
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: '保存 ZIP',
+    defaultPath: join(app.getPath('downloads'), name),
+    filters: [{ name: 'ZIP', extensions: ['zip'] }]
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  const id = randomUUID()
+  const dir = join(tmpdir(), `font-generate-zip-${id}`)
+  await mkdir(dir, { recursive: true })
+  zipStreamSessions.set(id, { dir, target: result.filePath, entries: [], used: new Set() })
+  return { canceled: false, id }
+})
+
+ipcMain.handle('zip:append-files', async (
+  _event,
+  id: string,
+  files: { name: string; data: Uint8Array }[]
+) => {
+  const session = typeof id === 'string' ? zipStreamSessions.get(id) : undefined
+  if (!session || !Array.isArray(files)) {
+    return { canceled: true, outcomes: [] }
+  }
+  const outcomes: SaveFileOutcome[] = []
+  for (const file of files) {
+    const requested = typeof file?.name === 'string' && file.name ? file.name : 'image'
+    try {
+      if (!(file?.data instanceof Uint8Array)) throw new Error('invalid file data')
+      const safe = safeFileName(requested)
+      const finalName = uniqueSessionName(safe, session.used)
+      session.used.add(finalName)
+      const path = join(session.dir, finalName)
+      await writeFile(path, file.data)
+      session.entries.push({ name: finalName, path })
+      outcomes.push({ name: requested, status: 'saved' })
+    } catch (err) {
+      outcomes.push({ name: requested, status: 'failed', error: (err as Error).message })
+    }
+  }
+  return { canceled: false, outcomes }
+})
+
+ipcMain.handle('zip:finish-stream', async (_event, id: string) => {
+  const session = typeof id === 'string' ? zipStreamSessions.get(id) : undefined
+  if (!session) return { canceled: true }
+  // 先从会话表移除，避免打包期间重复 finish/append
+  zipStreamSessions.delete(id)
+  try {
+    if (session.entries.length === 0) return { canceled: true }
+    await writeZipFromFiles(session.target, session.entries)
+    return { canceled: false, path: session.target }
+  } finally {
+    await rm(session.dir, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
+ipcMain.handle('zip:abort-stream', async (_event, id: string) => {
+  if (typeof id === 'string') await discardZipSession(id)
+})
+
+ipcMain.handle('workspace:save-backup', async (_event, defaultName: string, content: string) => {
+  if (!mainWindow) return { canceled: true }
+  if (typeof content !== 'string') return { canceled: true }
+  let name = safeFileName(typeof defaultName === 'string' && defaultName ? defaultName : 'workspace.json')
+  if (!/\.[a-z0-9]+$/i.test(name)) name += '.json'
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: '导出工作区备份',
+    defaultPath: join(app.getPath('documents'), name),
+    filters: [{ name: 'Workspace', extensions: ['json', 'txt'] }]
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  try {
+    await writeFile(result.filePath, content, 'utf8')
   } catch {
     return { canceled: true }
   }

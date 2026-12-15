@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "notes": "回归阈值刻意留出约 10~20 倍余量，主要用来发现数量级退化（GC 失控、算法退化为 O(n²)、内存泄漏等），避免不同 CI / 开发机性能差异造成误报。",
+  "fonts": {
+    "100": {
+      "coldMs": 1000,
+      "warmMs": 500,
+      "coldFilesPerSec": 20,
+      "warmFilesPerSec": 40,
+      "peakRssDeltaMb": 128
+    },
+    "1000": {
+      "coldMs": 3000,
+      "warmMs": 1000,
+      "coldFilesPerSec": 100,
+      "warmFilesPerSec": 300,
+      "peakRssDeltaMb": 192
+    },
+    "5000": {
+      "coldMs": 10000,
+      "warmMs": 3000,
+      "coldFilesPerSec": 300,
+      "warmFilesPerSec": 800,
+      "peakRssDeltaMb": 256
+    }
+  },
+  "tags": {
+    "100": {
+      "msPerLayout": 2,
+      "layoutsPerSec": 100,
+      "peakHeapDeltaMb": 128
+    },
+    "1000": {
+      "msPerLayout": 5,
+      "layoutsPerSec": 100,
+      "peakHeapDeltaMb": 192
+    },
+    "10000": {
+      "msPerLayout": 20,
+      "layoutsPerSec": 40,
+      "peakHeapDeltaMb": 384
+    }
+  },
+  "history": {
+    "10000": {
+      "opsMs": 500,
+      "undoRedoMs": 500,
+      "opsPerSec": 100,
+      "undoRedoPerSec": 100,
+      "peakHeapDeltaMb": 384
+    }
+  },
+  "export": {
+    "minImagesPerSec": 3,
+    "maxRendererPeakDeltaMb": 512,
+    "maxMainPeakDeltaMb": 512,
+    "bySize": {
+      "256": { "minImagesPerSec": 40 },
+      "512": { "minImagesPerSec": 12 },
+      "1024": { "minImagesPerSec": 4 }
+    }
+  }
+}

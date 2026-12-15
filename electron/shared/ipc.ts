@@ -1,10 +1,19 @@
 // 主进程 / preload / 渲染进程共用的 IPC 类型定义
 
 export interface SystemFontInfo {
+  /** 字体面的稳定标识：文件路径 + # + faceIndex */
+  id: string
+  /** 字体文件路径（TTC/OTC 中多个字体面共享同一路径） */
   path: string
+  /** 字体面在文件中的索引；普通 TTF/OTF 固定为 0 */
+  faceIndex: number
   name: string
   familyName: string
   styleName?: string
+}
+
+export function makeFontFaceId(path: string, faceIndex: number): string {
+  return `${path}#${faceIndex}`
 }
 
 export interface AppInfo {
@@ -45,6 +54,17 @@ export interface SaveZipResult {
   path?: string
 }
 
+export interface BeginZipStreamResult {
+  canceled: boolean
+  /** 主进程临时打包会话 id */
+  id?: string
+}
+
+export interface AppendZipResult {
+  canceled: boolean
+  outcomes: SaveFileOutcome[]
+}
+
 /** 单个字体文件的读取上限：主进程读取前用它拒绝超大文件，渲染进程用它生成提示 */
 export const FONT_BYTE_LIMIT = 64 * 1024 * 1024
 
@@ -74,7 +94,7 @@ export type FontReadResult = FontReadSuccess | FontReadFailure
 
 export interface ElectronAPI {
   listSystemFonts: (preferredLocale?: string) => Promise<SystemFontInfo[]>
-  readSystemFont: (path: string) => Promise<FontReadResult>
+  readSystemFont: (path: string, faceIndex?: number) => Promise<FontReadResult>
   chooseFolder: (defaultPath?: string, title?: string) => Promise<ChooseFolderResult>
   saveFiles: (
     dir: string,
@@ -82,6 +102,14 @@ export interface ElectronAPI {
     conflictMode?: FileConflictMode
   ) => Promise<SaveFilesResult>
   saveZip: (name: string, data: Uint8Array) => Promise<SaveZipResult>
+  beginZipStream: (name: string) => Promise<BeginZipStreamResult>
+  appendZipFiles: (
+    id: string,
+    files: { name: string; data: Uint8Array }[]
+  ) => Promise<AppendZipResult>
+  finishZipStream: (id: string) => Promise<SaveZipResult>
+  abortZipStream: (id: string) => Promise<void>
+  saveWorkspaceBackup: (name: string, content: string) => Promise<SaveZipResult>
   getAppInfo: () => Promise<AppInfo>
   openDevTools: () => void
   minimizeWindow: () => void

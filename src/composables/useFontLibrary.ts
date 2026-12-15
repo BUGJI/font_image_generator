@@ -22,14 +22,14 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
 
   let activeFontStyle: HTMLStyleElement | null = null
   let activeFontUrl = ''
-  let loadedFontPath = ''
+  let loadedFontId = ''
   let fontRequestSeq = 0
   // html-to-image 默认每次导出都会重新内联全部 @font-face；自定义字体体积大，算一次缓存复用
   let fontEmbedCss: string | null = null
 
   const fonts = ref<SystemFontInfo[]>([])
   const fontFilter = ref('')
-  const selectedFontPath = ref('')
+  const selectedFontId = ref('')
   const fontLoading = ref(false)
   const fontStatus = ref('')
 
@@ -92,10 +92,10 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
     }
   }
 
-  function getFontExt(path: string) {
-    const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
-    const dot = path.lastIndexOf('.')
-    return dot > slash ? path.slice(dot).toLowerCase() : ''
+  function isOpenTypeData(data: Uint8Array) {
+    // 'OTTO'：CFF/OpenType 轮廓；TTC/OTC 抽取出的单个字体面也通过这个魔数判断
+    return data.length >= 4 &&
+      data[0] === 0x4f && data[1] === 0x54 && data[2] === 0x54 && data[3] === 0x4f
   }
 
   function removeActiveFontStyle() {
@@ -157,92 +157,82 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
   }
 
   async function onFontSelect() {
-    const path = selectedFontPath.value
-    const previousPath = loadedFontPath
+    const id = selectedFontId.value
+    const previousId = loadedFontId
     const seq = ++fontRequestSeq
 
     // 恢复系统默认字体
-    if (!path) {
+    if (!id) {
       removeActiveFontStyle()
       loadedFontName.value = FALLBACK_FONT
       isCustomFont.value = false
-      loadedFontPath = ''
+      loadedFontId = ''
       fontStatus.value = ''
       params.onChange?.()
       return
     }
 
-    const f = fonts.value.find(x => x.path === path)
+    const f = fonts.value.find(x => x.id === id)
     if (!f) {
-      selectedFontPath.value = previousPath
+      selectedFontId.value = previousId
       return
     }
-    if (path === loadedFontPath) {
+    if (id === loadedFontId) {
       params.onChange?.()
       return
     }
 
     fontStatus.value = t('status.fontLoading')
     try {
-      const ext = getFontExt(path)
-      if (ext === '.ttc' || ext === '.otc') {
-        const families = [...new Set([f.familyName, f.name].filter(Boolean))]
-        const family = families.find(candidate => fontFamilyRenders(candidate))
-        if (seq !== fontRequestSeq) return
-        if (!family) throw new Error('font collection is not registered in system')
-        removeActiveFontStyle()
-        loadedFontName.value = family
-        isCustomFont.value = false
-        loadedFontPath = path
-      } else {
-        const result = await window.electronAPI?.readSystemFont(path)
-        if (seq !== fontRequestSeq) return
-        if (!result) throw new Error('font read failed')
-        if (!result.ok) {
-          fontStatus.value = fontReadMessage(result)
-          if (selectedFontPath.value === path) selectedFontPath.value = previousPath
-          params.onChange?.()
-          return
-        }
-        const data = result.data
-        if (data.byteLength === 0) throw new Error('font read failed')
-
-        const family = `fontgen_${Date.now()}_${seq}`
-        const mime = ext === '.otf' ? 'font/otf' : 'font/ttf'
-        const formatHint = ext === '.otf' ? 'opentype' : 'truetype'
-        // 用 blob URL 代替 base64，避免几十 MB 字符串带来的内存与解析开销
-        const fontUrl = createFontUrl(data, mime)
-        const styleEl = document.createElement('style')
-        styleEl.textContent = `@font-face { font-family: ${quoteFamily(family)}; src: url(${fontUrl}) format("${formatHint}"); }`
-        document.head.appendChild(styleEl)
-        try {
-          await waitForFontFace(family)
-        } catch (err) {
-          styleEl.remove()
-          URL.revokeObjectURL(fontUrl)
-          throw err
-        }
-        if (seq !== fontRequestSeq) {
-          styleEl.remove()
-          URL.revokeObjectURL(fontUrl)
-          return
-        }
-        removeActiveFontStyle()
-        activeFontStyle = styleEl
-        activeFontUrl = fontUrl
-        loadedFontName.value = family
-        isCustomFont.value = true
-        loadedFontPath = path
-        bold.value = false
-        italic.value = false
+      const result = await window.electronAPI?.readSystemFont(f.path, f.faceIndex)
+      if (seq !== fontRequestSeq) return
+      if (!result) throw new Error('font read failed')
+      if (!result.ok) {
+        fontStatus.value = fontReadMessage(result)
+        if (selectedFontId.value === id) selectedFontId.value = previousId
+        params.onChange?.()
+        return
       }
-      fontStatus.value = t('status.fontLoaded', { name: f.name })
+      const data = result.data
+      if (data.byteLength === 0) throw new Error('font read failed')
+
+      const family = `fontgen_${Date.now()}_${seq}`
+      const openType = isOpenTypeData(data)
+      const mime = openType ? 'font/otf' : 'font/ttf'
+      const formatHint = openType ? 'opentype' : 'truetype'
+      // 用 blob URL 代替 base64，避免几十 MB 字符串带来的内存与解析开销
+      const fontUrl = createFontUrl(data, mime)
+      const styleEl = document.createElement('style')
+      styleEl.textContent = `@font-face { font-family: ${quoteFamily(family)}; src: url(${fontUrl}) format("${formatHint}"); }`
+      document.head.appendChild(styleEl)
+      try {
+        await waitForFontFace(family)
+      } catch (err) {
+        styleEl.remove()
+        URL.revokeObjectURL(fontUrl)
+        throw err
+      }
+      if (seq !== fontRequestSeq) {
+        styleEl.remove()
+        URL.revokeObjectURL(fontUrl)
+        return
+      }
+      removeActiveFontStyle()
+      activeFontStyle = styleEl
+      activeFontUrl = fontUrl
+      loadedFontName.value = family
+      isCustomFont.value = true
+      loadedFontId = id
+      bold.value = false
+      italic.value = false
+      const label = f.styleName ? `${f.name} (${f.styleName})` : f.name
+      fontStatus.value = t('status.fontLoaded', { name: label })
       params.onChange?.()
     } catch (err) {
       if (seq !== fontRequestSeq) return
       console.error(err)
       fontStatus.value = t('status.fontLoadFailed')
-      if (selectedFontPath.value === path) selectedFontPath.value = previousPath
+      if (selectedFontId.value === id) selectedFontId.value = previousId
       params.onChange?.()
     }
   }
@@ -276,7 +266,7 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
   return {
     fonts,
     fontFilter,
-    selectedFontPath,
+    selectedFontId,
     fontLoading,
     fontStatus,
     fontItems,

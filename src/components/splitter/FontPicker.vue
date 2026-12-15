@@ -14,7 +14,8 @@ import { useI18n } from '@/i18n'
 import { quoteFamily } from '@/lib/css'
 import { readStorage, removeStorage, writeStorage } from '@/lib/storage'
 
-const RECENT_KEY = 'fontgen.recentFonts.v1'
+const RECENT_KEY = 'fontgen.recentFonts.v2'
+const LEGACY_RECENT_KEY = 'fontgen.recentFonts.v1'
 const RECENT_LIMIT = 5
 
 const { t } = useI18n()
@@ -22,7 +23,7 @@ const { fonts } = useSplitterContext()
 const {
   fonts: allFonts,
   fontFilter,
-  selectedFontPath,
+  selectedFontId,
   fontLoading,
   fontStatus,
   fontItems,
@@ -70,9 +71,9 @@ const visibleRows = computed(() => virtualRows.value.map(row => ({
 })))
 const activeFont = computed(() => fontItems.value[activeIndex.value])
 
-function loadRecent(): string[] {
+function parseRecent(raw: string | null): string[] {
   try {
-    const parsed = JSON.parse(readStorage(RECENT_KEY) || '[]')
+    const parsed = JSON.parse(raw || '[]')
     return Array.isArray(parsed)
       ? parsed.filter((item): item is string => typeof item === 'string')
       : []
@@ -81,7 +82,19 @@ function loadRecent(): string[] {
   }
 }
 
-const recentPaths = ref<string[]>(loadRecent())
+function loadRecent(): string[] {
+  const current = parseRecent(readStorage(RECENT_KEY))
+  if (current.length > 0 || readStorage(RECENT_KEY) !== null) return current
+  // 旧版记录的是文件路径，迁移为 face 0 的稳定 id
+  return parseRecent(readStorage(LEGACY_RECENT_KEY))
+}
+
+const recentIds = ref<string[]>(loadRecent())
+
+function findFont(idOrLegacyPath: string) {
+  return allFonts.value.find(font => font.id === idOrLegacyPath) ??
+    allFonts.value.find(font => font.faceIndex === 0 && font.path === idOrLegacyPath)
+}
 
 function labelFor(font: SystemFontInfo) {
   const duplicate = allFonts.value.filter(item => item.name === font.name).length > 1
@@ -89,24 +102,25 @@ function labelFor(font: SystemFontInfo) {
 }
 
 const currentLabel = computed(() => {
-  const font = allFonts.value.find(item => item.path === selectedFontPath.value)
+  const font = allFonts.value.find(item => item.id === selectedFontId.value)
   return font ? labelFor(font) : t('splitter.defaultFont')
 })
 
-const recentItems = computed(() => recentPaths.value
-  .map(path => allFonts.value.find(font => font.path === path))
+const recentItems = computed(() => recentIds.value
+  .map(id => findFont(id))
   .filter((font): font is SystemFontInfo => Boolean(font))
-  .map(font => ({ path: font.path, label: labelFor(font) })))
+  .map(font => ({ id: font.id, label: labelFor(font) })))
 
-function rememberRecent(path: string) {
-  if (!path) return
-  recentPaths.value = [path, ...recentPaths.value.filter(item => item !== path)].slice(0, RECENT_LIMIT)
-  writeStorage(RECENT_KEY, JSON.stringify(recentPaths.value))
+function rememberRecent(id: string) {
+  if (!id) return
+  recentIds.value = [id, ...recentIds.value.filter(item => item !== id)].slice(0, RECENT_LIMIT)
+  writeStorage(RECENT_KEY, JSON.stringify(recentIds.value))
 }
 
 function clearRecent() {
-  recentPaths.value = []
+  recentIds.value = []
   removeStorage(RECENT_KEY)
+  removeStorage(LEGACY_RECENT_KEY)
 }
 
 async function openPicker() {
@@ -131,10 +145,10 @@ function togglePicker() {
   else void openPicker()
 }
 
-function choose(path: string) {
-  selectedFontPath.value = path
+function choose(id: string) {
+  selectedFontId.value = id
   closePicker()
-  if (path) rememberRecent(path)
+  if (id) rememberRecent(id)
   void onFontSelect()
 }
 
@@ -160,7 +174,7 @@ function onSearchKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     const font = fontItems.value[activeIndex.value]
-    if (font) choose(font.path)
+    if (font) choose(font.id)
   } else if (e.key === 'Escape') {
     e.preventDefault()
     closePicker()
@@ -174,7 +188,7 @@ watch(fontFilter, () => {
 
 watch(open, value => {
   if (!value) return
-  const selected = fontItems.value.findIndex(font => font.path === selectedFontPath.value)
+  const selected = fontItems.value.findIndex(font => font.id === selectedFontId.value)
   if (selected >= 0) {
     activeIndex.value = selected
     nextTick(() => virtualizer.value.scrollToIndex(selected, { align: 'auto' }))
@@ -241,10 +255,10 @@ watch(open, value => {
         </div>
         <button
           v-for="recent in recentItems"
-          :key="recent.path"
+          :key="recent.id"
           type="button"
           class="font-recent"
-          @click="choose(recent.path)"
+          @click="choose(recent.id)"
         >
           {{ recent.label }}
         </button>
@@ -253,7 +267,7 @@ watch(open, value => {
       <button
         type="button"
         class="font-default"
-        :class="{ selected: selectedFontPath === '' }"
+        :class="{ selected: selectedFontId === '' }"
         @click="choose('')"
       >
         {{ t('splitter.defaultFont') }}
@@ -278,14 +292,14 @@ watch(open, value => {
         <div class="font-spacer" :style="{ height: `${totalSize}px` }">
           <button
             v-for="row in visibleRows"
-            :key="row.item.path"
+            :key="row.item.id"
             type="button"
             class="font-option"
-            :class="{ active: activeIndex === row.index, selected: selectedFontPath === row.item.path }"
+            :class="{ active: activeIndex === row.index, selected: selectedFontId === row.item.id }"
             :style="{ transform: `translateY(${row.start}px)` }"
             role="option"
-            :aria-selected="selectedFontPath === row.item.path"
-            @click="choose(row.item.path)"
+            :aria-selected="selectedFontId === row.item.id"
+            @click="choose(row.item.id)"
             @mouseenter="activeIndex = row.index"
           >
             <span class="option-name">{{ row.item.name }}</span>

@@ -55,8 +55,22 @@ describe('scanFontDirs 增量扫描缓存', () => {
     const result = await scanFontDirs([fontsDir], undefined, cacheFile, { parseFont: parser.parse })
 
     expect(result).toEqual([
-      { path: a, name: 'family:aaaa', familyName: 'family:aaaa', styleName: undefined },
-      { path: b, name: 'family:bbbb', familyName: 'family:bbbb', styleName: undefined }
+      {
+        id: `${a}#0`,
+        path: a,
+        faceIndex: 0,
+        name: 'family:aaaa',
+        familyName: 'family:aaaa',
+        styleName: undefined
+      },
+      {
+        id: `${b}#0`,
+        path: b,
+        faceIndex: 0,
+        name: 'family:bbbb',
+        familyName: 'family:bbbb',
+        styleName: undefined
+      }
     ])
     expect(parser.calls.sort()).toEqual([a, b].sort())
     expect(await readFile(cacheFile, 'utf8')).toContain('family:aaaa')

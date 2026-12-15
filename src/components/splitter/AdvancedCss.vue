@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const { style, preview } = useSplitterContext()
-const { customFontStyle, customCssConflicts, generatedCss } = style
+const { customFontStyle, customCssConflicts, customCssErrors, customCssWarnings, generatedCss } = style
 const { updatePreview } = preview
 
 const cssPresets = EFFECT_RECIPES
@@ -86,6 +86,23 @@ async function copyGeneratedCss() {
       </button>
     </div>
 
+    <p
+      v-for="(item, index) in customCssErrors"
+      :key="`err-${index}`"
+      class="css-error"
+      role="alert"
+    >
+      {{ t('splitter.customCssError', { line: item.line, column: item.column, message: item.message }) }}
+    </p>
+
+    <p
+      v-for="(item, index) in customCssWarnings"
+      :key="`warn-${index}`"
+      class="css-warning"
+    >
+      {{ t('splitter.customCssWarning', { line: item.line, column: item.column, message: item.message }) }}
+    </p>
+
     <p v-if="customCssConflicts.length > 0" class="css-conflict">
       {{ t('effect.customCssConflict', { props: customCssConflicts.join(', ') }) }}
     </p>
@@ -136,6 +153,28 @@ async function copyGeneratedCss() {
   display: flex;
   justify-content: flex-end;
   margin-top: 6px;
+}
+
+.css-error {
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--danger-soft, rgba(220, 50, 50, 0.12));
+  color: var(--danger);
+  font-size: 0.73rem;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.css-warning {
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.73rem;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 .css-conflict {

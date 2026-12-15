@@ -1,8 +1,16 @@
 import { computed, nextTick, reactive, ref, type ComputedRef, type Ref } from 'vue'
 import { toCanvas } from 'html-to-image'
 import { useSettings } from '@/composables/useSettings'
+import { confirmAction } from '@/composables/useConfirm'
 import { useI18n } from '@/i18n'
 import { formatTimestamp } from '@/lib/filename'
+import {
+  estimateExportPeakBytes,
+  formatMb,
+  isCanvasBlockedByBudget,
+  shouldStreamZip,
+  shouldWarnExportBudget
+} from '@/lib/budget'
 import { runExport, type ExportItem, type ExportItemResult, type RunExportResult } from '@/lib/exportRun'
 import type { ToastNotify } from '@/composables/useToast'
 import type { FileConflictMode } from '../../electron/shared/ipc'
@@ -34,7 +42,7 @@ interface RetryContext {
 }
 
 export function useExporter(params: ExporterParams) {
-  const { rememberSaveLocation, lastSaveDir, fileConflictMode } = useSettings()
+  const { rememberSaveLocation, lastSaveDir, fileConflictMode, ignorePixelBudget } = useSettings()
   const { t } = useI18n()
 
   const saving = ref(false)
@@ -57,6 +65,43 @@ export function useExporter(params: ExporterParams) {
   function collectItems() {
     const indices = params.saveIndices()
     return indices.map(index => ({ index, tag: params.tags.value[index] }))
+  }
+
+  function canvasOverBudget() {
+    return isCanvasBlockedByBudget(
+      params.getCanvasWidth(),
+      params.getCanvasHeight(),
+      ignorePixelBudget.value
+    )
+  }
+
+  function rejectOverBudgetCanvas() {
+    if (!canvasOverBudget()) return false
+    params.notify(t('status.canvasOverBudget'), { tone: 'error', duration: 8000 })
+    return true
+  }
+
+  // 导出前按规模估算，明显超出预算时提示但允许继续；开启「忽略像素预算限制」后不再提示
+  async function confirmExportScale(count: number) {
+    const width = params.getCanvasWidth()
+    const height = params.getCanvasHeight()
+    if (!shouldWarnExportBudget(width, height, count, ignorePixelBudget.value)) return true
+    const peak = formatMb(estimateExportPeakBytes(width, height, count))
+    return confirmAction({
+      title: t('status.exportBudgetTitle'),
+      message: t('status.exportBudgetDesc', { count, width, height, peak }),
+      confirmLabel: t('status.exportBudgetContinue'),
+      cancelLabel: t('status.exportBudgetCancel'),
+      tone: 'primary'
+    })
+  }
+
+  function streamingZipSupported() {
+    const api = window.electronAPI as Partial<NonNullable<typeof window.electronAPI>> | undefined
+    return typeof api?.beginZipStream === 'function'
+      && typeof api.appendZipFiles === 'function'
+      && typeof api.finishZipStream === 'function'
+      && typeof api.abortZipStream === 'function'
   }
 
   function beginProgress(total: number) {
@@ -105,6 +150,8 @@ export function useExporter(params: ExporterParams) {
     timestamp: string,
     format = params.format()
   ): Promise<{ name: string; blob: Blob }> {
+    // 防御性拦截：任何渲染入口都不允许超出总像素预算的画布真正生成图像
+    if (canvasOverBudget()) throw new Error('canvas exceeds pixel budget')
     const root = params.exportRoot.value
     if (!root) throw new Error('export root not ready')
 
@@ -311,6 +358,9 @@ export function useExporter(params: ExporterParams) {
       params.notify(t('status.addTextFirst'), { tone: 'error' })
       return
     }
+    if (rejectOverBudgetCanvas()) return
+    const items = collectItems()
+    if (!(await confirmExportScale(items.length))) return
     saving.value = true
     cancelRequested.value = false
     try {
@@ -323,7 +373,6 @@ export function useExporter(params: ExporterParams) {
         conflictMode: fileConflictMode.value
       }
 
-      const items = collectItems()
       beginProgress(items.length)
       const run = await runFolderItems(items, context.dir, context.timestamp, context.conflictMode)
 
@@ -338,17 +387,113 @@ export function useExporter(params: ExporterParams) {
     }
   }
 
+  function reportZipRun(run: RunExportResult, result: { path?: string }) {
+    const failures = failedOf(run)
+    params.notify(t('status.zipSaved', { count: run.saved, path: result.path ?? '' }), { tone: 'success' })
+    if (failures.length > 0) {
+      params.notify(t('status.zipPartial', {
+        ok: run.saved,
+        failed: run.failed,
+        details: failureDetails(failures)
+      }), { tone: 'warning', duration: 15000 })
+    }
+  }
+
+  async function saveZipStreaming(
+    items: ExportItem[],
+    timestamp: string,
+    zipName: string
+  ) {
+    const api = window.electronAPI!
+    let sessionId: string | undefined
+    try {
+      const begun = await api.beginZipStream(zipName)
+      if (!begun || begun.canceled || !begun.id) return
+      sessionId = begun.id
+
+      const used = new Set<string>()
+      beginProgress(items.length)
+      const run = await runExport<Blob>({
+        items,
+        batchSize: SAVE_BATCH_SIZE,
+        render: async item => {
+          const img = await renderImage(item.tag, item.index, timestamp)
+          return { name: img.name, data: img.blob }
+        },
+        writeBatch: async files => {
+          const result = await api.appendZipFiles(
+            sessionId!,
+            await Promise.all(files.map(async file => ({
+              name: file.name,
+              data: new Uint8Array(await file.data.arrayBuffer())
+            })))
+          )
+          if (!result || result.canceled) {
+            return {
+              canceled: true,
+              outcomes: files.map(file => ({
+                name: file.name,
+                status: 'failed' as const,
+                error: 'write rejected'
+              }))
+            }
+          }
+          return { outcomes: result.outcomes ?? [] }
+        },
+        uniqueName: name => uniqueName(name, used),
+        onProgress: (done, total) => {
+          exportProgress.done = done
+          setTaskbarProgress(done / Math.max(1, total))
+        },
+        isCanceled: () => cancelRequested.value,
+        yieldToUi
+      })
+
+      logFailures(run)
+      if (run.canceled) {
+        params.notify(t('status.zipCanceled'), { tone: 'warning' })
+        return
+      }
+      if (run.saved === 0) {
+        params.notify(t('status.generateFailed'), { tone: 'error' })
+        return
+      }
+
+      // 渲染完成，由主进程从临时目录流式打包 ZIP
+      exportProgress.phase = 'zip'
+      exportProgress.done = items.length
+      setTaskbarProgress(0, 'indeterminate')
+
+      const result = await api.finishZipStream(sessionId)
+      sessionId = undefined
+      if (!result || result.canceled) return
+      reportZipRun(run, result)
+    } finally {
+      if (sessionId) await api.abortZipStream(sessionId).catch(() => {})
+    }
+  }
+
   async function saveToZip() {
     if (saving.value) return
     if (params.tags.value.length === 0) {
       params.notify(t('status.addTextFirst'), { tone: 'error' })
       return
     }
+    if (rejectOverBudgetCanvas()) return
+    const items = collectItems()
+    const timestamp = formatTimestamp()
+    const zipName = `font-images-${formatTimestamp()}.zip`
+    if (!(await confirmExportScale(items.length))) return
     saving.value = true
     cancelRequested.value = false
     try {
-      const items = collectItems()
-      const timestamp = formatTimestamp()
+      const width = params.getCanvasWidth()
+      const height = params.getCanvasHeight()
+      if (shouldStreamZip(width, height, items.length) && streamingZipSupported()) {
+        await saveZipStreaming(items, timestamp, zipName)
+        return
+      }
+
       const used = new Set<string>()
       // JSZip 只在打包 ZIP 时加载，避免首屏解析不必要的代码
       const { default: JSZip } = await import('jszip')
@@ -396,7 +541,6 @@ export function useExporter(params: ExporterParams) {
       setTaskbarProgress(0, 'indeterminate')
 
       const content = await zip.generateAsync({ type: 'blob' })
-      const zipName = `font-images-${formatTimestamp()}.zip`
       const saveZip = window.electronAPI?.saveZip
       if (saveZip) {
         const result = await saveZip(zipName, new Uint8Array(await content.arrayBuffer()))
@@ -431,6 +575,7 @@ export function useExporter(params: ExporterParams) {
       params.notify(t('status.addTextFirst'), { tone: 'error' })
       return
     }
+    if (rejectOverBudgetCanvas()) return
     saving.value = true
     setTaskbarProgress(0, 'indeterminate')
     try {

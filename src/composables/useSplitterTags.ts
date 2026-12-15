@@ -9,8 +9,20 @@ import {
   splitText,
   type SplitMode
 } from '@/lib/split'
+import {
+  applyTagCommand,
+  createHistoryEntry,
+  historyBytes,
+  trimHistory,
+  type HistoryEntry,
+  type HistoryState,
+  type TagCommand,
+  type TagItem
+} from '@/lib/tagHistory'
 
 const HISTORY_LIMIT = 50
+// 历史记录总内存预算，避免 10k 标签连续操作时历史无限膨胀
+const HISTORY_BYTE_BUDGET = 8 * 1024 * 1024
 const LARGE_SPLIT_THRESHOLD = 200
 // 首次使用时可一键载入的示例，长度控制在默认画布里不会溢出
 const SAMPLE_TEXTS = ['Hello', '字体生成', 'OpenCode', 'Aa Bb', '设计 26']
@@ -20,18 +32,6 @@ interface SplitterTagsParams {
   initialTags?: unknown
   notify: ToastNotify
   onChange?: () => void
-}
-
-interface TagItem {
-  id: string
-  text: string
-}
-
-interface TagsSnapshot {
-  items: TagItem[]
-  selected: number[]
-  current: number
-  text: string
 }
 
 function createTag(text: string): TagItem {
@@ -62,10 +62,13 @@ export function useSplitterTags(params: SplitterTagsParams) {
     if (size === 0) exportScope.value = 'all'
   })
 
-  const undoStack = ref<TagsSnapshot[]>([])
-  const redoStack = ref<TagsSnapshot[]>([])
+  const undoStack = ref<HistoryEntry[]>([])
+  const redoStack = ref<HistoryEntry[]>([])
   const canUndo = computed(() => undoStack.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
+  const historyMemoryBytes = computed(() =>
+    historyBytes(undoStack.value) + historyBytes(redoStack.value)
+  )
 
   if (Array.isArray(params.initialTags)) {
     const restored = params.initialTags.filter(
@@ -84,55 +87,66 @@ export function useSplitterTags(params: SplitterTagsParams) {
     selected: selectedIndices.has(index)
   })))
 
-  function snapshot(): TagsSnapshot {
+  function captureState(): HistoryState {
     return {
-      items: items.value.map(item => ({ ...item })),
-      selected: [...selectedIndices],
+      selected: Array.from(selectedIndices).sort((a, b) => a - b),
       current: currentCharIndex.value,
       text: text.value
     }
   }
 
-  function pushHistory() {
-    // 历史一旦变化，之前 toast 上的「撤销」就不再指向那次操作
-    dismissActionToasts()
-    undoStack.value.push(snapshot())
-    if (undoStack.value.length > HISTORY_LIMIT) undoStack.value.shift()
-    redoStack.value = []
-  }
-
-  function applySnapshot(snapshotValue: TagsSnapshot) {
-    items.value = snapshotValue.items.map(item => ({ ...item }))
+  function restoreState(state: HistoryState) {
     selectedIndices.clear()
-    snapshotValue.selected
+    state.selected
       .filter(index => index >= 0 && index < items.value.length)
       .forEach(index => selectedIndices.add(index))
     lastSelectedIndex = -1
     currentCharIndex.value = Math.min(
-      Math.max(0, snapshotValue.current),
+      Math.max(0, state.current),
       Math.max(0, items.value.length - 1)
     )
-    text.value = snapshotValue.text
+    text.value = state.text
     isEditing.value = false
     editingIndex.value = -1
-    params.onChange?.()
+  }
+
+  function record(command: TagCommand, before: HistoryState) {
+    // 历史一旦变化，之前 toast 上的「撤销」就不再指向那次操作
+    dismissActionToasts()
+    const entry = createHistoryEntry(command, before, captureState())
+    undoStack.value = trimHistory(
+      [...undoStack.value, entry],
+      HISTORY_LIMIT,
+      HISTORY_BYTE_BUDGET
+    )
+    redoStack.value = []
   }
 
   function undo() {
-    const previous = undoStack.value.pop()
+    const previous = undoStack.value[undoStack.value.length - 1]
     if (!previous) return
     dismissActionToasts()
-    redoStack.value.push(snapshot())
-    applySnapshot(previous)
+    undoStack.value = undoStack.value.slice(0, -1)
+    redoStack.value = [...redoStack.value, previous]
+    items.value = applyTagCommand(items.value, previous.command, 'undo')
+    restoreState(previous.before)
+    params.onChange?.()
     params.notify(t('status.undone'), { tone: 'info' })
   }
 
   function redo() {
-    const next = redoStack.value.pop()
+    const next = redoStack.value[redoStack.value.length - 1]
     if (!next) return
     dismissActionToasts()
-    undoStack.value.push(snapshot())
-    applySnapshot(next)
+    redoStack.value = redoStack.value.slice(0, -1)
+    undoStack.value = trimHistory(
+      [...undoStack.value, next],
+      HISTORY_LIMIT,
+      HISTORY_BYTE_BUDGET
+    )
+    items.value = applyTagCommand(items.value, next.command, 'redo')
+    restoreState(next.after)
+    params.onChange?.()
     params.notify(t('status.redone'), { tone: 'info' })
   }
 
@@ -154,10 +168,13 @@ export function useSplitterTags(params: SplitterTagsParams) {
       params.notify(t('status.allTextsExist'), { tone: 'error' })
       return
     }
-    pushHistory()
+    const before = captureState()
+    const start = items.value.length
+    const added = newTags.map(createTag)
     selectedIndices.clear()
     lastSelectedIndex = -1
-    items.value.push(...newTags.map(createTag))
+    items.value.push(...added)
+    record({ kind: 'add', start, items: added }, before)
     params.onChange?.()
     notifyUndo(t('status.splitAddedOnly', { count: newTags.length }))
   }
@@ -169,9 +186,12 @@ export function useSplitterTags(params: SplitterTagsParams) {
       params.notify(t('status.duplicateText'), { tone: 'error' })
       return
     }
-    pushHistory()
-    items.value.push(createTag(val))
+    const before = captureState()
+    const start = items.value.length
+    const added = createTag(val)
+    items.value.push(added)
     text.value = ''
+    record({ kind: 'add', start, items: [added] }, before)
     params.onChange?.()
   }
 
@@ -206,11 +226,14 @@ export function useSplitterTags(params: SplitterTagsParams) {
       })
       if (!confirmed) return
     }
-    pushHistory()
+    const before = captureState()
+    const start = items.value.length
+    const added = newTags.map(createTag)
     selectedIndices.clear()
     lastSelectedIndex = -1
-    items.value.push(...newTags.map(createTag))
+    items.value.push(...added)
     text.value = ''
+    record({ kind: 'add', start, items: added }, before)
     params.onChange?.()
     notifyUndo(skipped > 0
       ? t('status.splitAdded', { count: newTags.length, skipped })
@@ -236,12 +259,17 @@ export function useSplitterTags(params: SplitterTagsParams) {
   function deleteSelectedTags() {
     if (isEditing.value) return
     if (selectedIndices.size === 0) return
+    const before = captureState()
     const indices = Array.from(selectedIndices).sort((a, b) => b - a)
-    pushHistory()
+    const entries = indices
+      .slice()
+      .sort((a, b) => a - b)
+      .map(index => ({ index, item: items.value[index] }))
     indices.forEach(idx => items.value.splice(idx, 1))
     selectedIndices.clear()
     lastSelectedIndex = -1
     currentCharIndex.value = 0
+    record({ kind: 'remove', entries }, before)
     params.onChange?.()
     notifyUndo(t('status.tagsDeleted', { count: indices.length }))
   }
@@ -255,11 +283,13 @@ export function useSplitterTags(params: SplitterTagsParams) {
       tone: 'danger'
     })
     if (!confirmed) return
-    pushHistory()
+    const before = captureState()
+    const removedItems = items.value.slice()
     items.value = []
     selectedIndices.clear()
     lastSelectedIndex = -1
     currentCharIndex.value = 0
+    record({ kind: 'clear', items: removedItems }, before)
     params.onChange?.()
     notifyUndo(t('status.tagsCleared', { count }))
   }
@@ -348,11 +378,12 @@ export function useSplitterTags(params: SplitterTagsParams) {
     draggingIndex.value = null
     dropIndex.value = null
     if (!Number.isFinite(from) || from === index || from < 0 || from >= items.value.length) return
-    pushHistory()
+    const before = captureState()
     const [moved] = items.value.splice(from, 1)
     items.value.splice(index, 0, moved)
     selectedIndices.clear()
     lastSelectedIndex = -1
+    record({ kind: 'move', from, to: index }, before)
     params.onChange?.()
     notifyUndo(t('status.tagsReordered'))
   }
@@ -387,14 +418,21 @@ export function useSplitterTags(params: SplitterTagsParams) {
     }
     if (val) {
       if (val !== original) {
-        pushHistory()
-        items.value[idx].text = val
+        const before = captureState()
+        const previousItem = items.value[idx]
+        const nextItem: TagItem = { id: previousItem.id, text: val }
+        const nextItems = items.value.slice()
+        nextItems[idx] = nextItem
+        items.value = nextItems
+        record({ kind: 'rename', index: idx, before: previousItem, after: nextItem }, before)
       }
     } else {
-      pushHistory()
+      const before = captureState()
+      const removedItem = items.value[idx]
       items.value.splice(idx, 1)
       selectedIndices.clear()
       lastSelectedIndex = -1
+      record({ kind: 'remove', entries: [{ index: idx, item: removedItem }] }, before)
       if (original) notifyUndo(t('status.tagRemoved', { tag: original }))
     }
     params.onChange?.()
@@ -429,6 +467,7 @@ export function useSplitterTags(params: SplitterTagsParams) {
     tagItems,
     canUndo,
     canRedo,
+    historyMemoryBytes,
     addSplitTag,
     addSampleTags,
     splitBy,

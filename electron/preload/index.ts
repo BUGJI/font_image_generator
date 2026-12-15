@@ -3,10 +3,15 @@ import type { ElectronAPI } from '../shared/ipc'
 
 const api: ElectronAPI = {
   listSystemFonts: preferredLocale => ipcRenderer.invoke('fonts:list', preferredLocale),
-  readSystemFont: path => ipcRenderer.invoke('fonts:read', path),
+  readSystemFont: (path, faceIndex) => ipcRenderer.invoke('fonts:read', path, faceIndex),
   chooseFolder: (defaultPath, title) => ipcRenderer.invoke('dialog:choose-folder', defaultPath, title),
   saveFiles: (dir, files, conflictMode) => ipcRenderer.invoke('files:save-images', dir, files, conflictMode),
   saveZip: (name, data) => ipcRenderer.invoke('dialog:save-zip', name, data),
+  beginZipStream: name => ipcRenderer.invoke('zip:begin-stream', name),
+  appendZipFiles: (id, files) => ipcRenderer.invoke('zip:append-files', id, files),
+  finishZipStream: id => ipcRenderer.invoke('zip:finish-stream', id),
+  abortZipStream: id => ipcRenderer.invoke('zip:abort-stream', id),
+  saveWorkspaceBackup: (name, content) => ipcRenderer.invoke('workspace:save-backup', name, content),
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   openDevTools: () => ipcRenderer.send('app:open-devtools'),
   minimizeWindow: () => ipcRenderer.send('window:minimize'),

@@ -1,11 +1,11 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import {
+  analyzeCustomCss,
   blendOnWhite,
   computeTextExtraBounds,
   fontFamilyExpr,
   hexToRgba,
-  parseCustomCss,
-  parseRawCssDeclarations
+  parseCustomCss
 } from '@/lib/css'
 import {
   MAX_EFFECTS,
@@ -57,7 +57,10 @@ export function useTextStyle(params: TextStyleParams) {
   watch(letterEffect, () => params.onChange?.(), { deep: true })
 
   const parsedCustomCss = computed(() => parseCustomCss(customFontStyle.value))
-  const customDecls = computed(() => parseRawCssDeclarations(customFontStyle.value))
+  const customCssAnalysis = computed(() => analyzeCustomCss(customFontStyle.value))
+  const customDecls = computed(() => customCssAnalysis.value.declarations)
+  const customCssErrors = computed(() => customCssAnalysis.value.errors)
+  const customCssWarnings = computed(() => customCssAnalysis.value.warnings)
   const resolvedEffects = computed(() => resolveEffects(effects.value))
 
   const customFontSize = computed(() => {
@@ -261,6 +264,8 @@ export function useTextStyle(params: TextStyleParams) {
     duplicateEffect,
     generatedCss,
     customCssConflicts,
+    customCssErrors,
+    customCssWarnings,
     effectConflicts
   }
 }

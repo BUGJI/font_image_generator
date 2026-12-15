@@ -12,6 +12,9 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
+    "test:e2e": "npm run bundle && playwright test",
+    "test:e2e:ci": "playwright test",
+    "bench": "tsx scripts/bench.ts",
     "bench:export": "electron scripts/bench-export-memory.mjs",
     "icons": "node scripts/render-icon.mjs"
   },
@@ -20,6 +23,7 @@
   "license": "ISC",
   "devDependencies": {
     "@floating-ui/vue": "^2.0.1",
+    "@playwright/test": "^1.66.0",
     "@tanstack/vue-virtual": "^3.13.54",
     "@types/node": "^26.2.0",
     "@vitejs/plugin-vue": "^6.0.8",
@@ -27,6 +31,9 @@
     "electron-builder": "^26.15.3",
     "html-to-image": "^1.11.13",
     "jszip": "^3.10.1",
+    "postcss": "^8.5.35",
+    "postcss-value-parser": "^4.2.0",
+    "tsx": "^4.23.16",
     "typescript": "5.9",
     "vite": "^8.2.1",
     "vite-plugin-electron": "^1.1.1",

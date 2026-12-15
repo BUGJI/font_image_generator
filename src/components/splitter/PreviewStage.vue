@@ -5,15 +5,25 @@ import LetterText from './LetterText.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { showToast } from '@/composables/useToast'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useSettings } from '@/composables/useSettings'
 import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
 import { isLetterEffectActive } from '@/lib/letterEffects'
+import { MAX_TOTAL_PIXELS, isCanvasBlockedByBudget } from '@/lib/budget'
 import { useI18n } from '@/i18n'
 
 const { t } = useI18n()
 const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+const { ignorePixelBudget } = useSettings()
 const { image, style, tags, preview, exporter, exportCount } = useSplitterContext()
 
 const { options, getCanvasWidth, getCanvasHeight } = image
+const budgetMegapixels = Math.round(MAX_TOTAL_PIXELS / 1024 / 1024)
+// 超出总像素预算且未开启「忽略像素预算限制」时，预览不进入实际渲染
+const budgetBlocked = computed(() => isCanvasBlockedByBudget(
+  getCanvasWidth(),
+  getCanvasHeight(),
+  ignorePixelBudget.value
+))
 const { previewRootStyle, previewTextStyle, letterEffect, fontSizeFromCss } = style
 const { items, selectedIndices, currentCharIndex, exportScope } = tags
 
@@ -266,7 +276,7 @@ function resetTextPosition() {
       @wheel.ctrl.prevent="onStageWheel"
     >
       <div class="artboard-frame" :style="frameStyle">
-        <div class="preview-root" :style="[previewRootStyle, previewScaleStyle]">
+        <div v-if="!budgetBlocked" class="preview-root" :style="[previewRootStyle, previewScaleStyle]">
           <div
             class="preview-text"
             :class="{ dragging }"
@@ -287,7 +297,14 @@ function resetTextPosition() {
           </div>
         </div>
       </div>
-      <p v-if="items.length === 0" class="stage-empty">{{ t('splitter.emptyPreview') }}</p>
+      <p v-if="items.length === 0 && !budgetBlocked" class="stage-empty">{{ t('splitter.emptyPreview') }}</p>
+      <p v-if="budgetBlocked" class="stage-empty budget-blocked" role="alert">
+        {{ t('splitter.pixelBudgetBlocked', {
+          width: getCanvasWidth(),
+          height: getCanvasHeight(),
+          megapixels: budgetMegapixels
+        }) }}
+      </p>
       <span v-if="animatingLetters" class="animate-badge" role="status">
         {{ t('letter.previewBadge') }}
       </span>
@@ -508,6 +525,16 @@ function resetTextPosition() {
   white-space: nowrap;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+.stage-empty.budget-blocked {
+  max-width: calc(100% - 32px);
+  white-space: normal;
+  text-align: center;
+  border-color: var(--danger);
+  color: var(--danger);
+  border-style: solid;
+  pointer-events: auto;
 }
 
 .animate-badge {

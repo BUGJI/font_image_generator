@@ -4,7 +4,12 @@ import AppSettings from '@/components/AppSettings.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import Splitter from '@/views/Splitter.vue'
 import { useSettings, type ThemeMode } from '@/composables/useSettings'
-import { dismissToast } from '@/composables/useToast'
+import {
+  exportWorkspaceBackup,
+  retryWorkspaceSave,
+  workspaceSaveState
+} from '@/composables/useWorkspace'
+import { dismissToast, showToast } from '@/composables/useToast'
 import { writeStorage } from '@/lib/storage'
 import { useI18n } from '@/i18n'
 import ConfirmHost from '@/components/ConfirmHost.vue'
@@ -73,6 +78,23 @@ function closeWindow() {
   window.electronAPI?.closeWindow()
 }
 
+function retryAutosave() {
+  if (retryWorkspaceSave()) {
+    showToast(t('status.workspaceSaveRecovered'), { tone: 'success' })
+  } else {
+    showToast(t('status.workspaceSaveFailed', { error: workspaceSaveState.error }), { tone: 'error' })
+  }
+}
+
+async function backupWorkspace() {
+  const result = await exportWorkspaceBackup()
+  if (result.ok) {
+    showToast(t('status.workspaceExportDone', { path: result.path ?? '' }), { tone: 'success' })
+  } else if (!result.canceled) {
+    showToast(t('status.workspaceExportFailed'), { tone: 'error' })
+  }
+}
+
 onMounted(() => {
   window.electronAPI?.setWindowMemoryEnabled(windowMemory.value)
 
@@ -100,6 +122,20 @@ onUnmounted(() => {
         <span class="app-title">{{ t('app.title') }}</span>
       </div>
       <div class="titlebar-controls">
+        <div
+          v-if="workspaceSaveState.status === 'error'"
+          class="autosave-warning"
+          role="status"
+          :title="workspaceSaveState.error"
+        >
+          <span class="autosave-warning-text">{{ t('titlebar.autosaveFailed') }}</span>
+          <button type="button" class="autosave-action" @click="retryAutosave">
+            {{ t('titlebar.retry') }}
+          </button>
+          <button type="button" class="autosave-action" @click="backupWorkspace">
+            {{ t('titlebar.exportBackup') }}
+          </button>
+        </div>
         <button class="tb-btn" :title="t('titlebar.settings')" :aria-label="t('titlebar.settings')" @click="openSettings">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
@@ -198,6 +234,38 @@ onUnmounted(() => {
   display: flex;
   align-self: stretch;
   -webkit-app-region: no-drag;
+}
+
+.autosave-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--danger);
+  font-size: 0.76rem;
+  -webkit-app-region: no-drag;
+}
+
+.autosave-warning-text {
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.autosave-action {
+  padding: 3px 8px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--danger);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.autosave-action:hover {
+  background: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .tb-btn {

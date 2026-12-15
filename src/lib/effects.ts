@@ -2,6 +2,7 @@
 // 同一通道（text-shadow / filter / transform）按列表顺序拼接，避免后写的效果覆盖先写的效果。
 
 import { mixHexColor, normalizeColor } from '@/lib/color'
+import { computeFilterBounds } from '@/lib/css'
 import { clampInteger, clampNumber, pickEnum } from '@/lib/validate'
 import type { MessageKey } from '@/i18n/types'
 
@@ -548,7 +549,6 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
   const blendIds: string[] = []
   let maxX = 0
   let maxY = 0
-  let blurSum = 0
   let hasGeometryTransform = false
 
   for (const effect of effects) {
@@ -604,8 +604,6 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
         const radius = Math.max(0, p.radius)
         if (radius > 0) {
           filters.push(`blur(${fmt(radius)}px)`)
-          // filter 是整体后处理，阴影外扩之后还要再加模糊半径
-          blurSum += radius
         }
         break
       }
@@ -680,8 +678,7 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
         for (let i = 0; i < layers; i++) {
           filters.push(`drop-shadow(${fmt(x)}px ${fmt(y)}px ${fmt(blur)}px ${p.color})`)
         }
-        maxX = Math.max(maxX, Math.abs(x) + blur)
-        maxY = Math.max(maxY, Math.abs(y) + blur)
+        // drop-shadow 的累积外扩统一在最后按 filter 链顺序计算
         break
       }
       case 'emboss': {
@@ -787,16 +784,22 @@ export function resolveEffects(effects: TextEffect[]): ResolvedEffects {
   // 渐变 / 图案填充一旦存在就是最终填充：强制透明，让背景裁切到文字轮廓上
   if (backgroundImage) color = 'transparent'
 
+  // filter 链按数组顺序依次作用：后续 drop-shadow / blur 会在前一步结果上继续外扩
+  const filter = filters.join(' ')
+  const filterBounds = computeFilterBounds(filter)
+  const filterX = Math.max(filterBounds.left, filterBounds.right)
+  const filterY = Math.max(filterBounds.top, filterBounds.bottom)
+
   return {
     textShadow: shadows.join(', '),
-    filter: filters.join(' '),
+    filter,
     transform: transforms.join(' '),
     color,
     textStroke,
     backgroundImage,
     backgroundSize,
     mixBlendMode,
-    bounds: { x: maxX + blurSum, y: maxY + blurSum },
+    bounds: { x: maxX + filterX, y: maxY + filterY },
     hasGeometryTransform,
     conflicts
   }

@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import {
+  EXPORT_WARN_BYTES,
   MAX_CANVAS,
   MAX_TOTAL_PIXELS,
   MIN_CANVAS,
   RGBA_BYTES_PER_PIXEL,
+  ZIP_STREAM_THRESHOLD_BYTES,
   canvasPixels,
   canvasRgbaBytes,
-  exceedsPixelBudget
+  estimateEncodedBytes,
+  estimateExportPeakBytes,
+  estimateZipBytes,
+  exceedsPixelBudget,
+  isCanvasBlockedByBudget,
+  shouldStreamZip,
+  shouldWarnExportBudget
 } from '../budget'
 
 describe('budget', () => {
@@ -40,5 +48,40 @@ describe('budget', () => {
   it('默认总像素预算高于单边最小画布、低于最大画布', () => {
     expect(MAX_TOTAL_PIXELS).toBeGreaterThan(MIN_CANVAS * MIN_CANVAS)
     expect(MAX_TOTAL_PIXELS).toBeLessThan(MAX_CANVAS * MAX_CANVAS)
+  })
+
+  it('开启忽略预算开关后不再拦截画布', () => {
+    expect(isCanvasBlockedByBudget(MAX_CANVAS, MAX_CANVAS, false)).toBe(true)
+    expect(isCanvasBlockedByBudget(MAX_CANVAS, MAX_CANVAS, true)).toBe(false)
+    expect(isCanvasBlockedByBudget(4096, 4096, false)).toBe(false)
+  })
+
+  it('导出规模估算与压测基线量级一致', () => {
+    // 1024×20：实测 +27 MB，估算 28 MB
+    const mb = (n: number) => n / 1024 / 1024
+    expect(mb(estimateExportPeakBytes(1024, 1024, 20))).toBeCloseTo(28, 0)
+    // 512×20：实测 +7 MB
+    expect(mb(estimateExportPeakBytes(512, 512, 20))).toBeCloseTo(7, 0)
+    // 4096×20：编码图 259 MB，估算归档 320 MB
+    expect(mb(estimateZipBytes(4096, 4096, 20))).toBeCloseTo(320, 0)
+    expect(estimateEncodedBytes(512, 512) * 4).toBe(estimateEncodedBytes(1024, 1024))
+  })
+
+  it('仅在未忽略预算时对大规模导出给出提示', () => {
+    expect(shouldWarnExportBudget(4096, 4096, 20, false)).toBe(true)
+    expect(shouldWarnExportBudget(4096, 4096, 20, true)).toBe(false)
+    expect(shouldWarnExportBudget(512, 512, 5, false)).toBe(false)
+    // 阈值附近
+    const count = Math.ceil(EXPORT_WARN_BYTES / estimateEncodedBytes(1024, 1024)) + 1
+    expect(shouldWarnExportBudget(1024, 1024, count, false)).toBe(true)
+    expect(shouldWarnExportBudget(1024, 1024, count - 50, false)).toBe(false)
+  })
+
+  it('ZIP 估计超过阈值时才走流式', () => {
+    expect(shouldStreamZip(4096, 4096, 20)).toBe(true)
+    expect(shouldStreamZip(1024, 1024, 20)).toBe(false)
+    expect(shouldStreamZip(4096, 4096, 20, Number.MAX_SAFE_INTEGER)).toBe(false)
+    // 4096×20 归档估算约 320 MB，高于 200 MB 阈值
+    expect(estimateZipBytes(4096, 4096, 20)).toBeGreaterThan(ZIP_STREAM_THRESHOLD_BYTES)
   })
 })

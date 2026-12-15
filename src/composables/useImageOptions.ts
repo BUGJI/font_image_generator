@@ -8,7 +8,7 @@ export { MAX_CANVAS, MIN_CANVAS }
 export const DEFAULT_CANVAS = 512
 export const DEFAULT_SCALE = 0.2
 export const DEFAULT_TEXT_COLOR = '#222222ff'
-export const DEFAULT_BG_COLOR = '#ffffffff'
+export const DEFAULT_BG_COLOR = '#00000000'
 export const MAX_OFFSET = 4096
 export const MIN_FONT_SIZE = 1
 export const MAX_FONT_SIZE = MAX_CANVAS

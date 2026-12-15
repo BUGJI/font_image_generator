@@ -38,3 +38,17 @@ jobs:
       # 只验证前端 + Electron 主进程能编译，不打包安装包
       - name: Build bundles
         run: npm run bundle
+
+      - name: E2E tests
+        run: npm run test:e2e:ci
+
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: e2e-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            e2e-results
+            e2e-report
+          if-no-files-found: ignore
+          retention-days: 14

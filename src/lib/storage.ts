@@ -10,10 +10,21 @@ export function readStorage(key: string): string | null {
 }
 
 export function writeStorage(key: string, value: string): void {
+  tryWriteStorage(key, value)
+}
+
+export type StorageWriteResult = { ok: true } | { ok: false; error: string }
+
+/** 需要向用户反馈保存失败时使用：不抛错，返回具体错误 */
+export function tryWriteStorage(key: string, value: string): StorageWriteResult {
   try {
     localStorage.setItem(key, value)
-  } catch {
-    /* 忽略配额或隐私模式错误 */
+    return { ok: true }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err)
+    }
   }
 }
 

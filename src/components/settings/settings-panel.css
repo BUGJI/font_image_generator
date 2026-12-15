@@ -58,6 +58,22 @@
   line-height: 1.7;
 }
 
+.settings-panel .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settings-panel .hint.warning {
+  color: var(--warning);
+}
+
 .settings-panel .group-hint {
   margin: 0 0 14px;
 }

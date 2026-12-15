@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import TagChip from './TagChip.vue'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
+import { estimateTagWidth, layoutTags, visibleRowRange } from '@/lib/tagLayout'
 
 const { t } = useI18n()
 const { tags, preview, exporter } = useSplitterContext()
@@ -36,6 +38,69 @@ const focusIndex = ref(0)
 const selectedCount = computed(() => selectedIndices.size)
 const overflowSet = computed(() => new Set(preview.overflowIndices.value))
 
+// 大列表按行虚拟化：保留可变宽度换行语义，DOM 只渲染可视行与缓冲行
+const VIRTUAL_THRESHOLD = 150
+const ROW_HEIGHT = 34
+const ROW_GAP = 6
+const virtualized = computed(() => tagItems.value.length > VIRTUAL_THRESHOLD)
+const viewportWidth = ref(600)
+const viewportHeight = ref(300)
+const scrollTop = ref(0)
+let resizeObserver: ResizeObserver | null = null
+
+const layout = computed(() => layoutTags(
+  tagItems.value.map(item => ({ text: item.tag })),
+  viewportWidth.value,
+  estimateTagWidth,
+  ROW_GAP
+))
+
+const visibleRows = computed(() => {
+  if (!virtualized.value) return null
+  return visibleRowRange(scrollTop.value, viewportHeight.value, ROW_HEIGHT, layout.value.rows.length, 2)
+})
+
+const visibleRowIndexes = computed(() => {
+  const range = visibleRows.value
+  if (!range) return []
+  const result: number[] = []
+  for (let row = range.start; row < range.end; row++) result.push(row)
+  return result
+})
+
+function rowItems(rowIndex: number) {
+  const row = layout.value.rows[rowIndex] ?? []
+  return row.map(index => tagItems.value[index]).filter(Boolean)
+}
+
+function updateViewportSize() {
+  const el = tagsEl.value
+  if (!el) return
+  // 去掉 .tags-area 的 8px 内边距与左右边框
+  viewportWidth.value = Math.max(80, el.clientWidth - 18)
+  viewportHeight.value = el.clientHeight || 300
+}
+
+function onTagsScroll(e: Event) {
+  scrollTop.value = (e.currentTarget as HTMLElement).scrollTop
+}
+
+onMounted(() => {
+  updateViewportSize()
+  if (tagsEl.value) {
+    resizeObserver = new ResizeObserver(updateViewportSize)
+    resizeObserver.observe(tagsEl.value)
+  }
+})
+
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+})
+
+watch(() => tagItems.value.length, () => {
+  void nextTick(updateViewportSize)
+})
+
 function exportSelected() {
   if (selectedCount.value === 0 || exporting.value) return
   exportScope.value = 'selected'
@@ -58,6 +123,21 @@ watch(() => tagItems.value.length, length => {
 })
 
 function focusAt(index: number) {
+  // 虚拟模式下目标行可能尚未渲染：先把滚动位置移到该行，再聚焦
+  if (virtualized.value) {
+    const row = layout.value.itemRow[index]
+    const el = tagsEl.value
+    if (row !== undefined && el) {
+      const rowTop = row * ROW_HEIGHT
+      const rowBottom = rowTop + ROW_HEIGHT
+      if (rowTop < el.scrollTop) {
+        el.scrollTop = rowTop
+      } else if (rowBottom > el.scrollTop + el.clientHeight) {
+        el.scrollTop = rowBottom - el.clientHeight
+      }
+      scrollTop.value = el.scrollTop
+    }
+  }
   nextTick(() => {
     tagsEl.value?.querySelector<HTMLElement>(`[data-tag-index="${index}"]`)?.focus()
   })
@@ -104,6 +184,7 @@ function onTagDragOver(index: number, e: DragEvent) {
   const edge = 28
   if (e.clientY < rect.top + edge) el.scrollTop -= 14
   else if (e.clientY > rect.bottom - edge) el.scrollTop += 14
+  scrollTop.value = el.scrollTop
 }
 
 function finishEdit(index: number, save: boolean) {
@@ -152,6 +233,7 @@ function finishEdit(index: number, save: boolean) {
       role="listbox"
       aria-multiselectable="true"
       @click="onContainerClick"
+      @scroll.passive="onTagsScroll"
     >
       <div v-if="tagItems.length === 0" class="placeholder">
         <span>{{ t('splitter.noText') }}</span>
@@ -159,54 +241,88 @@ function finishEdit(index: number, save: boolean) {
           {{ t('splitter.loadSample') }}
         </button>
       </div>
-      <template v-for="item in tagItems" :key="item.id">
-        <div
-          v-if="editingIndex !== item.index"
-          class="tag"
-          :class="{
-            selected: item.selected,
-            dragging: draggingIndex === item.index,
-            'drop-before': dropIndex === item.index && draggingIndex !== null && draggingIndex > item.index,
-            'drop-after': dropIndex === item.index && draggingIndex !== null && draggingIndex < item.index
-          }"
-          role="option"
-          :tabindex="focusIndex === item.index ? 0 : -1"
-          :aria-selected="item.selected"
-          :title="item.selected ? `${item.tag} · ${t('splitter.editTagHint')}` : item.tag"
-          :data-tag-index="item.index"
-          draggable="true"
-          @focus="focusIndex = item.index"
-          @dragstart="onDragStart(item.index, $event)"
-          @dragend="onDragEnd"
-          @dragover="onTagDragOver(item.index, $event)"
-          @dragleave="onDragLeave(item.index)"
-          @drop="onDrop(item.index, $event)"
-          @click="onTagClick(item.index, $event)"
-          @dblclick="startEdit(item.index)"
-          @contextmenu.prevent="onTagClick(item.index, $event)"
-          @keydown="onTagKeydown(item.index, $event)"
-          @keydown.space.prevent.stop="toggleSelection(item.index)"
-          @keydown.enter.prevent.stop="startEdit(item.index)"
-        >
-          <span class="tag-text">{{ item.tag }}</span>
-          <span
-            v-if="overflowSet.has(item.index)"
-            class="tag-overflow"
-            :title="t('splitter.tagOverflow')"
-            :aria-label="t('splitter.tagOverflow')"
-          >!</span>
-        </div>
-        <input
-          v-else
-          ref="editInput"
-          v-model="editValue"
-          class="edit-input"
-          :aria-label="t('splitter.editTag')"
-          @blur="saveEdit"
-          @keydown.enter.prevent.stop="finishEdit(item.index, true)"
-          @keydown.esc.prevent.stop="finishEdit(item.index, false)"
-        >
+      <template v-if="!virtualized">
+        <template v-for="item in tagItems" :key="item.id">
+          <TagChip
+            v-if="editingIndex !== item.index"
+            :item="item"
+            :focus-index="focusIndex"
+            :overflow="overflowSet.has(item.index)"
+            :dragging="draggingIndex === item.index"
+            :drop-before="dropIndex === item.index && draggingIndex !== null && draggingIndex > item.index"
+            :drop-after="dropIndex === item.index && draggingIndex !== null && draggingIndex < item.index"
+            @focus="focusIndex = $event"
+            @dragstart="onDragStart"
+            @dragend="onDragEnd"
+            @dragover="onTagDragOver"
+            @dragleave="onDragLeave"
+            @drop="onDrop"
+            @click="onTagClick"
+            @dblclick="startEdit"
+            @contextmenu="onTagClick"
+            @keydown="onTagKeydown"
+            @toggle="toggleSelection"
+            @edit="startEdit"
+          />
+          <input
+            v-else
+            ref="editInput"
+            v-model="editValue"
+            class="edit-input"
+            :aria-label="t('splitter.editTag')"
+            @blur="saveEdit"
+            @keydown.enter.prevent.stop="finishEdit(item.index, true)"
+            @keydown.esc.prevent.stop="finishEdit(item.index, false)"
+          >
+        </template>
       </template>
+
+      <div
+        v-else
+        class="virtual-list"
+        :style="{ height: `${layout.rows.length * ROW_HEIGHT}px` }"
+      >
+        <div
+          v-for="rowIndex in visibleRowIndexes"
+          :key="rowIndex"
+          class="tag-row"
+          :style="{ transform: `translateY(${rowIndex * ROW_HEIGHT}px)` }"
+        >
+          <template v-for="item in rowItems(rowIndex)" :key="item.id">
+            <TagChip
+              v-if="editingIndex !== item.index"
+              :item="item"
+              :focus-index="focusIndex"
+              :overflow="overflowSet.has(item.index)"
+              :dragging="draggingIndex === item.index"
+              :drop-before="dropIndex === item.index && draggingIndex !== null && draggingIndex > item.index"
+              :drop-after="dropIndex === item.index && draggingIndex !== null && draggingIndex < item.index"
+              @focus="focusIndex = $event"
+              @dragstart="onDragStart"
+              @dragend="onDragEnd"
+              @dragover="onTagDragOver"
+              @dragleave="onDragLeave"
+              @drop="onDrop"
+              @click="onTagClick"
+              @dblclick="startEdit"
+              @contextmenu="onTagClick"
+              @keydown="onTagKeydown"
+              @toggle="toggleSelection"
+              @edit="startEdit"
+            />
+            <input
+              v-else
+              ref="editInput"
+              v-model="editValue"
+              class="edit-input"
+              :aria-label="t('splitter.editTag')"
+              @blur="saveEdit"
+              @keydown.enter.prevent.stop="finishEdit(item.index, true)"
+              @keydown.esc.prevent.stop="finishEdit(item.index, false)"
+            >
+          </template>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -346,88 +462,21 @@ function finishEdit(index: number, save: boolean) {
   color: var(--accent-contrast);
 }
 
-.tag {
+.virtual-list {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 4px 8px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 0.86rem;
-  user-select: none;
+  width: 100%;
 }
 
-.tag:hover {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-
-.tag.selected {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.tag.selected:hover {
-  background: var(--accent);
-  filter: brightness(1.06);
-}
-
-.tag-overflow {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--danger);
-  color: var(--danger-contrast);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 13px;
-  text-align: center;
-}
-
-.tag:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.tag.selected:focus-visible {
-  outline-color: var(--accent-contrast);
-}
-
-.tag.dragging {
-  opacity: 0.5;
-}
-
-.tag.drop-before::before,
-.tag.drop-after::after {
-  content: '';
+.tag-row {
   position: absolute;
-  z-index: 1;
-  top: -2px;
-  bottom: -2px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-}
-
-.tag.drop-before::before {
-  left: -4px;
-}
-
-.tag.drop-after::after {
-  right: -4px;
-}
-
-.tag-text {
-  max-width: 220px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  will-change: transform;
 }
 
 .edit-input {

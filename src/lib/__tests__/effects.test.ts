@@ -30,7 +30,7 @@ describe('effect resolver', () => {
     expect(resolved.filter).toBe('blur(3px)')
     expect(resolved.transform).toBe('perspective(300px) rotateX(40deg)')
     expect(resolved.hasGeometryTransform).toBe(true)
-    expect(resolved.bounds).toEqual({ x: 4 + 8 + 3, y: 4 + 8 + 3 })
+    expect(resolved.bounds).toEqual({ x: 4 + 8 + 6, y: 4 + 8 + 6 })
   })
 
   it('turns hollow stroke into transparent fill plus text stroke', () => {
@@ -188,7 +188,22 @@ describe('contour shadow, emboss and chromatic split', () => {
 
     expect(resolved.filter)
       .toBe('drop-shadow(5px -3px 10px #000000ff) drop-shadow(5px -3px 10px #000000ff)')
-    expect(resolved.bounds).toEqual({ x: 15, y: 13 })
+    // 第二个阴影基于前一个阴影的结果继续扩张；blur 按浏览器可见扩散 2x 计算
+    expect(resolved.bounds).toEqual({ x: 50, y: 46 })
+  })
+
+  it('accumulates consecutive drop-shadow effects and keeps order with blur', () => {
+    const first = createEffect('dropShadow', { x: 8, y: 0, blur: 2, color: '#000000ff', layers: 1 })
+    const second = createEffect('dropShadow', { x: 8, y: 0, blur: 2, color: '#ff0000ff', layers: 1 })
+    const chained = resolveEffects([first, second])
+    expect(chained.bounds).toEqual({ x: 24, y: 8 })
+
+    const blurThenShadow = resolveEffects([
+      createEffect('blur', { radius: 3 }),
+      createEffect('dropShadow', { x: 4, y: 0, blur: 2, layers: 1 })
+    ])
+    expect(blurThenShadow.bounds).toEqual({ x: 14, y: 10 })
+    expect(blurThenShadow.filter).toBe('blur(3px) drop-shadow(4px 0px 2px #00000080)')
   })
 
   it('offsets highlight and shadow in opposite directions', () => {

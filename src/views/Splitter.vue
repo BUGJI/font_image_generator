@@ -7,7 +7,11 @@ import PreviewStage from '@/components/splitter/PreviewStage.vue'
 import LetterText from '@/components/splitter/LetterText.vue'
 import { useI18n } from '@/i18n'
 import { showToast } from '@/composables/useToast'
-import { loadWorkspace, useWorkspacePersistence } from '@/composables/useWorkspace'
+import {
+  exportWorkspaceBackup,
+  loadWorkspaceDetailed,
+  useWorkspacePersistence
+} from '@/composables/useWorkspace'
 import { useFilename } from '@/composables/useFilename'
 import { useSettings } from '@/composables/useSettings'
 import { useImageOptions } from '@/composables/useImageOptions'
@@ -28,7 +32,7 @@ import { useEditorShortcuts } from '@/composables/useEditorShortcuts'
 
 const { t } = useI18n()
 
-const saved = loadWorkspace()
+const { workspace: saved, issue: workspaceIssue } = loadWorkspaceDetailed()
 let refreshPreview = () => {}
 
 const image = useImageOptions(saved?.options, () => refreshPreview())
@@ -148,6 +152,21 @@ useEditorShortcuts(tags)
 
 onMounted(() => {
   fonts.loadFonts()
+  if (workspaceIssue) {
+    showToast(t('status.workspaceLoadFailed', { error: workspaceIssue.error }), {
+      tone: 'error',
+      duration: 15000,
+      action: {
+        label: t('status.exportRawWorkspace'),
+        handler: () => {
+          void exportWorkspaceBackup({ raw: true }).then(result => {
+            if (result.ok) showToast(t('status.workspaceExportDone', { path: result.path ?? '' }), { tone: 'success' })
+            else if (!result.canceled) showToast(t('status.workspaceExportFailed'), { tone: 'error' })
+          })
+        }
+      }
+    })
+  }
 })
 </script>
 <template>
