@@ -378,8 +378,12 @@ export function computeTextExtraBounds(style: Record<string, string>) {
 }
 
 export function parseCustomCss(css: string): ParsedCss {
+  return parseCssDeclarations(analyzeCustomCss(css).declarations)
+}
+
+/** 从已解析的声明表提取渲染相关字段，避免对同一份 CSS 重复 parse */
+export function parseCssDeclarations(declarations: Record<string, string>): ParsedCss {
   const result: ParsedCss = {}
-  const { declarations } = analyzeCustomCss(css)
   for (const [prop, value] of Object.entries(declarations)) {
     if (prop === 'font-size') {
       const first = meaningfulNodes(valueParser(value).nodes)[0]

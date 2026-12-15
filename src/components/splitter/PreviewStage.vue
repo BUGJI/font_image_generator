@@ -8,6 +8,7 @@ import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useSettings } from '@/composables/useSettings'
 import { MAX_OFFSET, clampNumber } from '@/composables/useImageOptions'
 import { isLetterEffectActive } from '@/lib/letterEffects'
+import { resolveRenderLetters } from '@/lib/render'
 import { MAX_TOTAL_PIXELS, isCanvasBlockedByBudget } from '@/lib/budget'
 import { useI18n } from '@/i18n'
 
@@ -24,7 +25,7 @@ const budgetBlocked = computed(() => isCanvasBlockedByBudget(
   getCanvasHeight(),
   ignorePixelBudget.value
 ))
-const { previewRootStyle, previewTextStyle, letterEffect, fontSizeFromCss } = style
+const { letterEffect, fontSizeFromCss, resolveText } = style
 const { items, selectedIndices, currentCharIndex, exportScope } = tags
 
 const {
@@ -77,13 +78,17 @@ const animatingLetters = computed(() => (
   && (letterEffect.value.motion === 'wave' || letterEffect.value.colorMode === 'rainbow')
 ))
 
-const displayLetterEffect = computed(() => {
-  if (phaseOffset.value === 0) return letterEffect.value
-  return {
-    ...letterEffect.value,
-    phase: (letterEffect.value.phase + phaseOffset.value) % 360
-  }
-})
+// 预览与导出共用同一解析器；动画只在已解析 spec 上重算逐字相位，不改写规范本身
+const resolvedPreview = computed(() => resolveText(
+  previewText.value,
+  items.value.length > 0 ? currentCharIndex.value % items.value.length : 0,
+  previewSeedKey.value || undefined
+))
+const resolvedPreviewLetter = computed(() => (
+  phaseOffset.value === 0
+    ? resolvedPreview.value.letter
+    : resolveRenderLetters(resolvedPreview.value.spec, { letterPhaseOffset: phaseOffset.value })
+))
 
 function phaseTick(now: number) {
   phaseFrame = 0
@@ -276,11 +281,11 @@ function resetTextPosition() {
       @wheel.ctrl.prevent="onStageWheel"
     >
       <div class="artboard-frame" :style="frameStyle">
-        <div v-if="!budgetBlocked" class="preview-root" :style="[previewRootStyle, previewScaleStyle]">
+        <div v-if="!budgetBlocked" class="preview-root" :style="[resolvedPreview.rootStyle, previewScaleStyle]">
           <div
             class="preview-text"
             :class="{ dragging }"
-            :style="previewTextStyle"
+            :style="resolvedPreview.textStyle"
             :title="t('splitter.dragTextHint')"
             @pointerdown="onTextPointerDown"
             @pointermove="onTextPointerMove"
@@ -291,8 +296,9 @@ function resetTextPosition() {
           >
             <LetterText
               :text="previewText"
-              :effect="displayLetterEffect"
+              :effect="letterEffect"
               :seed-key="previewSeedKey"
+              :resolution="resolvedPreviewLetter"
             />
           </div>
         </div>

@@ -12,6 +12,7 @@ import {
   loadWorkspaceDetailed,
   useWorkspacePersistence
 } from '@/composables/useWorkspace'
+import { createWorkspaceRenderState } from '@/lib/render'
 import { useFilename } from '@/composables/useFilename'
 import { useSettings } from '@/composables/useSettings'
 import { useImageOptions } from '@/composables/useImageOptions'
@@ -33,22 +34,22 @@ import { useEditorShortcuts } from '@/composables/useEditorShortcuts'
 const { t } = useI18n()
 
 const { workspace: saved, issue: workspaceIssue } = loadWorkspaceDetailed()
+const initial = createWorkspaceRenderState(saved)
 let refreshPreview = () => {}
 
-const image = useImageOptions(saved?.options, () => refreshPreview())
+const image = useImageOptions(initial.options, () => refreshPreview())
 const fonts = useFontLibrary({ onChange: () => refreshPreview() })
 const style = useTextStyle({
   options: image.options,
-  getCanvasWidth: image.getCanvasWidth,
-  getCanvasHeight: image.getCanvasHeight,
   loadedFontName: fonts.loadedFontName,
+  isCustomFont: fonts.isCustomFont,
   bold: fonts.bold,
   italic: fonts.italic,
-  saved,
+  initial: initial.text,
   onChange: () => refreshPreview()
 })
 const tags = useSplitterTags({
-  initialTags: saved?.tags,
+  initialTags: initial.tags,
   notify: showToast,
   onChange: () => refreshPreview()
 })
@@ -61,10 +62,7 @@ const preview = usePreviewStage({
   options: image.options,
   getCanvasWidth: image.getCanvasWidth,
   getCanvasHeight: image.getCanvasHeight,
-  fontSize: style.fontSize,
-  buildFontString: style.buildFontString,
-  getTextExtraBounds: style.getTextExtraBounds,
-  hasCustomTransform: style.hasCustomTransform,
+  resolveText: style.resolveText,
   buildFilename,
   previewBox
 })
@@ -79,11 +77,8 @@ const exporter = useExporter({
   tags: tags.tagTexts,
   saveIndices: tags.saveIndices,
   getActiveIndex: () => tags.currentCharIndex.value,
-  getCanvasWidth: image.getCanvasWidth,
-  getCanvasHeight: image.getCanvasHeight,
-  format: () => image.options.format,
+  resolveText: style.resolveText,
   buildFilename,
-  isCustomFont: fonts.isCustomFont,
   resolveFontEmbedCss: fonts.resolveFontEmbedCss,
   notify: showToast,
   exportRoot
@@ -128,8 +123,8 @@ watch(
 // 首次加载时把 v1 数据写入 v2，避免一直停留在旧 key
 persistence.schedule()
 
-const { saving, exportText, exportSeedKey } = exporter
-const { previewRootStyle, previewTextStyle, letterEffect } = style
+const { saving, exportText, resolvedExport } = exporter
+const { letterEffect } = style
 
 const isCompact = useMediaQuery('(max-width: 1279px)')
 const sideLeft = ref<HTMLElement | null>(null)
@@ -219,12 +214,13 @@ onMounted(() => {
 
     <!-- 隐藏导出节点 -->
     <div class="export-holder">
-      <div ref="exportRoot" class="export-root" :style="previewRootStyle">
-        <div class="export-text" :style="previewTextStyle">
+      <div ref="exportRoot" class="export-root" :style="resolvedExport.rootStyle">
+        <div class="export-text" :style="resolvedExport.textStyle">
           <LetterText
             :text="exportText"
             :effect="letterEffect"
-            :seed-key="exportSeedKey"
+            :seed-key="resolvedExport.letter.seedKey"
+            :resolution="resolvedExport.letter"
           />
         </div>
       </div>

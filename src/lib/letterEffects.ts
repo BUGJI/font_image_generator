@@ -412,6 +412,20 @@ function resolveLine(
 }
 
 /**
+ * 解析逐字效果实际使用的随机种子。
+ * seedScope 为 tag 时把 tagKey 折进种子，预览与导出传入同一个 seedKey 才能复现。
+ */
+export function resolveLetterSeed(
+  effect: LetterEffect,
+  text: string,
+  tagKey?: string
+): number {
+  return effect.seedScope === 'tag'
+    ? mixSeed(effect.seed, hashString(tagKey ?? text))
+    : effect.seed
+}
+
+/**
  * 把整段文本解析成按行、按词的逐字结构；空格保留为独立 token 供换行。
  * tagKey 用于「每个分割词独立」的随机范围：同一个 tagKey 得到稳定结果，
  * 不同分割词（尤其是单字 tag）不会再共用 position 0 的同一组随机值。
@@ -422,7 +436,7 @@ export function resolveLetterLines(
   tagKey?: string
 ): LetterLine[] {
   const scoped = effect.seedScope === 'tag'
-    ? { ...effect, seed: mixSeed(effect.seed, hashString(tagKey ?? text)) }
+    ? { ...effect, seed: resolveLetterSeed(effect, text, tagKey) }
     : effect
   const colors = prepareColorContext(scoped)
   const segments = text.split(/\r?\n/).map(line => splitGraphemes(line, 'und'))
