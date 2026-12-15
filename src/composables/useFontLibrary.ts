@@ -71,7 +71,7 @@ export function useFontLibrary(params: FontLibraryParams = {}) {
     if (!initialFont || restoreInFlight) return
     // 已经加载字体、或用户已主动选择（含系统默认）时不再覆盖当前选择
     if (loadedFontId || selectedFontId.value || !fontReference.value) return
-    if (fonts.value.length === 0) return
+    // 扫描成功但列表为空时仍需进入缺失状态，不能静默回退到默认字体
     const matched = matchFontReference(initialFont, fonts.value)
     if (!matched) {
       missingFontRef.value = { ...initialFont }

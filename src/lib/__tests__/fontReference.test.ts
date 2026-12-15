@@ -91,6 +91,64 @@ describe('font references', () => {
     expect(matchFontReference(regular, localFonts)?.id).toBe(localFonts[2].id)
   })
 
+  it('matches when styleName is localized differently but the family is unambiguous', () => {
+    const reference: FontReference = {
+      id: '',
+      familyName: 'Fixture',
+      styleName: '粗体',
+      fullName: 'Fixture Serif',
+      fileName: '',
+      faceIndex: 1
+    }
+    const singleFaceFonts: SystemFontInfo[] = [
+      {
+        id: '/usr/share/fonts/only-bold.ttf#0',
+        path: '/usr/share/fonts/only-bold.ttf',
+        faceIndex: 0,
+        name: 'Fixture Serif',
+        familyName: 'Fixture',
+        styleName: 'Bold'
+      }
+    ]
+    expect(matchFontReference(reference, singleFaceFonts)?.id).toBe(singleFaceFonts[0].id)
+  })
+
+  it('uses fileName and faceIndex to disambiguate localized style names', () => {
+    const reference: FontReference = {
+      id: '',
+      familyName: 'Fixture',
+      styleName: '粗体',
+      fullName: 'Fixture Serif',
+      fileName: 'collection.ttc',
+      faceIndex: 1
+    }
+    expect(matchFontReference(reference, localFonts)?.id).toBe(localFonts[1].id)
+  })
+
+  it('matches by unique fileName when family and style names are both localized', () => {
+    const reference: FontReference = {
+      id: '',
+      familyName: '字体家族',
+      styleName: '常规',
+      fullName: '字体名称',
+      fileName: 'NotoSansSC-Regular.ttf',
+      faceIndex: 0
+    }
+    expect(matchFontReference(reference, localFonts)?.id).toBe(localFonts[0].id)
+  })
+
+  it('does not guess between multiple faces when style is localized and fileName is unavailable', () => {
+    const reference: FontReference = {
+      id: '',
+      familyName: 'Fixture',
+      styleName: '粗体',
+      fullName: 'Fixture',
+      fileName: '',
+      faceIndex: 0
+    }
+    expect(matchFontReference(reference, localFonts)).toBeNull()
+  })
+
   it('returns null when the referenced font is missing', () => {
     const missing: FontReference = {
       id: 'C:\\Fonts\\missing.ttf#0',

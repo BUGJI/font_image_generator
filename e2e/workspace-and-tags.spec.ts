@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test, expect, workspaceJson } from './helpers'
 
@@ -78,6 +78,38 @@ test('项目引用缺失字体时明确提示并允许替换', async ({ session 
       return false
     }
   })
+})
+
+test('字体扫描成功但为空时项目引用字体仍提示缺失', async ({ session }) => {
+  const workspace = JSON.parse(workspaceJson(['Empty Font Scan Project']))
+  workspace.font = {
+    id: 'C:\\MissingFonts\\empty-scan.ttf#0',
+    familyName: 'Empty Scan Font',
+    styleName: 'Regular',
+    fullName: 'Empty Scan Font',
+    fileName: 'empty-scan.ttf',
+    faceIndex: 0
+  }
+  const { page } = session
+  await rm(join(session.fontsDir, 'fixture.ttc'), { force: true })
+  await rm(join(session.fontsDir, 'single.ttf'), { force: true })
+  await page.evaluate(({ workspace, settings }) => {
+    localStorage.clear()
+    for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value)
+    localStorage.setItem('splitter.workspace.v4', workspace)
+  }, {
+    workspace: JSON.stringify(workspace),
+    settings: { appLocale: 'en', previewAutoplay: '0' }
+  })
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  await page.locator('.app-header').waitFor({ state: 'visible' })
+
+  await page.getByRole('tab', { name: 'Font' }).first().click()
+  const missing = page.locator('.font-picker .font-missing')
+  await expect(missing).toBeVisible()
+  await expect(missing).toContainText('Empty Scan Font')
+  await expect(page.locator('.font-trigger')).toContainText('missing')
 })
 
 test('工作区自动保存、重启恢复以及损坏数据提示与原始数据导出', async ({ session }) => {

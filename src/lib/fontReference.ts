@@ -76,11 +76,32 @@ function normalizeKey(value: string): string {
   return value.trim().toLocaleLowerCase()
 }
 
+function matchesName(
+  font: SystemFontInfo,
+  family: string,
+  fullName: string
+): boolean {
+  const fontFamily = normalizeKey(font.familyName || font.name)
+  const fontFullName = normalizeKey(font.name)
+  return (
+    (family !== '' && fontFamily === family) ||
+    (fullName !== '' && (fontFullName === fullName || fontFamily === fullName))
+  )
+}
+
+function pickFace(
+  reference: FontReference,
+  candidates: readonly SystemFontInfo[]
+): SystemFontInfo {
+  return candidates.find(font => font.faceIndex === reference.faceIndex) ?? candidates[0]
+}
+
 /**
  * 在当前机器扫描到的字体里寻找匹配项：
  * 1. id 精确匹配（同一台机器）
  * 2. familyName / fullName + styleName 匹配（跨机器、TTC 多 face）
- * 3. 同名多 face 时优先 faceIndex 相同项
+ * 3. styleName 可能随扫描语言本地化：用 fileName + faceIndex 定位同一字体面
+ * 4. 仍无法精确定位时，只在候选唯一（或只有一个样式）时回退，避免选错字重
  */
 export function matchFontReference(
   reference: FontReference | null | undefined,
@@ -95,15 +116,22 @@ export function matchFontReference(
   const family = normalizeKey(reference.familyName)
   const fullName = normalizeKey(reference.fullName)
   const style = normalizeKey(reference.styleName)
-  const candidates = fonts.filter(font => {
-    const fontFamily = normalizeKey(font.familyName || font.name)
-    const fontFullName = normalizeKey(font.name)
-    const fontStyle = normalizeKey(font.styleName ?? '')
-    const nameMatches =
-      (family !== '' && fontFamily === family) ||
-      (fullName !== '' && (fontFullName === fullName || fontFamily === fullName))
-    return nameMatches && (style === '' || fontStyle === style)
-  })
-  if (candidates.length === 0) return null
-  return candidates.find(font => font.faceIndex === reference.faceIndex) ?? candidates[0]
+  const named = fonts.filter(font => matchesName(font, family, fullName))
+  const exactMatches = style === ''
+    ? named
+    : named.filter(font => normalizeKey(font.styleName ?? '') === style)
+  if (exactMatches.length > 0) return pickFace(reference, exactMatches)
+
+  const fileName = normalizeKey(reference.fileName)
+  if (fileName) {
+    const sameFile = fonts.filter(font => normalizeKey(baseName(font.path)) === fileName)
+    const sameFace = sameFile.filter(font => font.faceIndex === reference.faceIndex)
+    if (sameFace.length === 1) return sameFace[0]
+    if (sameFile.length === 1) return sameFile[0]
+  }
+
+  if (named.length === 1) return named[0]
+  const styles = new Set(named.map(font => normalizeKey(font.styleName ?? '')))
+  if (named.length > 0 && styles.size === 1) return pickFace(reference, named)
+  return null
 }
