@@ -1,0 +1,10 @@
+{
+  "version": 3,
+  "tags": ["Legacy V3", "Second"],
+  "options": { "width": 480, "height": 480, "scale": 0.25 },
+  "customCss": "",
+  "effects": [],
+  "letterEffect": {},
+  "underline": false,
+  "strikethrough": false
+}

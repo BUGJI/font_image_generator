@@ -1,0 +1,22 @@
+{
+  "format": "font-generate-project",
+  "formatVersion": 1,
+  "schemaVersion": 3,
+  "metadata": {
+    "name": "Old project",
+    "appVersion": "1.0.8",
+    "exportedAt": "2026-11-30T00:00:00.000Z"
+  },
+  "workspace": {
+    "tags": ["Old Project"],
+    "options": { "width": 256, "height": 256 },
+    "customCss": "color: #abcdef;",
+    "effects": [],
+    "letterEffect": {},
+    "underline": true,
+    "strikethrough": false
+  },
+  "resources": {
+    "fonts": []
+  }
+}

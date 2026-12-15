@@ -12,6 +12,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useSplitterContext } from '@/composables/splitterContext'
 import { useI18n } from '@/i18n'
 import { quoteFamily } from '@/lib/css'
+import { fontReferenceLabel } from '@/lib/fontReference'
 import { readStorage, removeStorage, writeStorage } from '@/lib/storage'
 
 const RECENT_KEY = 'fontgen.recentFonts.v2'
@@ -24,6 +25,7 @@ const {
   fonts: allFonts,
   fontFilter,
   selectedFontId,
+  missingFontRef,
   fontLoading,
   fontStatus,
   fontItems,
@@ -102,6 +104,9 @@ function labelFor(font: SystemFontInfo) {
 }
 
 const currentLabel = computed(() => {
+  if (missingFontRef.value) {
+    return t('splitter.missingFontName', { name: fontReferenceLabel(missingFontRef.value) })
+  }
   const font = allFonts.value.find(item => item.id === selectedFontId.value)
   return font ? labelFor(font) : t('splitter.defaultFont')
 })
@@ -202,6 +207,7 @@ watch(open, value => {
       ref="reference"
       type="button"
       class="font-trigger"
+      :class="{ missing: missingFontRef }"
       aria-haspopup="listbox"
       :aria-expanded="open"
       @click="togglePicker"
@@ -212,6 +218,12 @@ watch(open, value => {
         <path d="M1 3l4 4 4-4"></path>
       </svg>
     </button>
+    <div v-if="missingFontRef" class="font-missing" role="alert">
+      <p>{{ t('splitter.missingFont', { name: fontReferenceLabel(missingFontRef) }) }}</p>
+      <button type="button" class="font-replace" @click="openPicker">
+        {{ t('splitter.replaceFont') }}
+      </button>
+    </div>
     <p v-if="fontLoading" class="hint">{{ t('splitter.loading') }}</p>
     <p v-else-if="fontStatus" class="hint">{{ fontStatus }}</p>
   </div>
@@ -342,6 +354,41 @@ watch(open, value => {
 
 .font-trigger:hover {
   border-color: var(--accent);
+}
+
+.font-trigger.missing {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.font-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.font-replace {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.font-replace:hover {
+  background: var(--warning);
+  color: var(--surface);
 }
 
 .trigger-text {

@@ -42,7 +42,7 @@ export interface Session {
 
 export function workspaceJson(tags: string[], options: Record<string, unknown> = {}): string {
   return JSON.stringify({
-    version: 3,
+    version: 4,
     tags,
     options: {
       width: 256,
@@ -157,7 +157,7 @@ function createSession(root: string): Session {
           localStorage.setItem(key, value)
         }
         if (workspace !== null && workspace !== undefined) {
-          localStorage.setItem('splitter.workspace.v3', workspace)
+          localStorage.setItem('splitter.workspace.v4', workspace)
         }
       }, { settings, workspace: options.workspace ?? null })
       await current.reload()
